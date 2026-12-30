@@ -169,7 +169,8 @@ export function startApp(store, { baseUrl, live }) {
     const f = (n, l, x = '') => `<label><span>${l}</span><input id="f_${n}" name="${n}" value="${esc(b[n])}" ${x}></label>`;
     const camera = live && 'BarcodeDetector' in window && navigator.mediaDevices;
     openDlg(b.id ? t('Edit') : t('Add book'), `<p class="small" id="fnote" role="status">${esc(note)}</p><form id="bform" data-id="${esc(b.id || '')}">
-      <div class="box photo"><div id="shot">${photoHtml(b)}</div><div><h3>${t('Cover photo')}</h3><p class="small soft">${t('Optional. Without one, the app draws a cover.')}</p><div class="row"><button type="button" class="btn main" data-do="snap">${t('Take photo')}</button><button type="button" class="btn" data-do="gallery">${t('From gallery')}</button><button type="button" class="btn bad" data-do="unphoto" id="unphoto"${b.cover_url ? '' : ' hidden'}>${t('Remove photo')}</button></div></div><input id="f_cover" name="cover" type="file" accept="image/*" hidden></div>
+      <div class="box photo"><div id="shot">${photoHtml(b)}</div><div><h3>${t('Cover photo')}</h3><p class="small soft">${t('Optional. Without one, the app draws a cover.')}</p><div class="row"><button type="button" class="btn main" data-do="snap">${t('Take photo')}</button><button type="button" class="btn" data-do="gallery">${t('From gallery')}</button><button type="button" class="btn" data-do="finder">${t('Find real cover')}</button><button type="button" class="btn bad" data-do="unphoto" id="unphoto"${b.cover_url ? '' : ' hidden'}>${t('Remove photo')}</button></div></div><input id="f_cover" name="cover" type="file" accept="image/*" hidden>
+      <div id="finder" hidden><div class="row" style="flex-wrap:nowrap"><input id="f_find" type="search" aria-label="${t('Find real cover')}" placeholder="Aranyak Bibhutibhushan"><button type="button" class="btn" data-do="findCovers">${t('Find')}</button></div><p class="small soft" id="findmsg" role="status">${t('Write a Bangla name in English letters, such as Aranyak.')}</p><div id="finds"></div></div></div>
       ${b.id ? '' : `<div class="box" style="margin:0 0 16px"><label><span>${t('Have an ISBN? Enter it first and we may find the title')}</span></label><div class="row" style="flex-wrap:nowrap"><input id="f_isbn" name="isbn" inputmode="numeric" aria-label="ISBN" value="${esc(b.isbn)}">${camera ? `<button type="button" class="btn" data-do="scan">${t('Scan')}</button>` : ''}<button type="button" class="btn" data-do="lookup">${t('Find')}</button></div><div id="cam"></div><p class="small soft" id="isbnmsg" role="status">${t('Bangla books are often not listed. If so, fill in the details below.')}</p></div>`}
       <div class="grid"><label class="all"><span>${t('Title')}</span><input id="f_title" name="title" required value="${esc(b.title)}"></label>${f('author', t('Author'), 'list="l_author"')}${f('category', t('Category'), 'list="l_category"')}${f('shelf_location', t('Shelf|2'), `list="l_shelf_location" placeholder="${t('e.g. Shelf 1')}"`)}
       <label><span>${t('Reading status')}</span><select id="f_reading_status" name="reading_status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === (b.reading_status || 'Unread') ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>
@@ -205,20 +206,36 @@ export function startApp(store, { baseUrl, live }) {
   }
 
   /* ---------- ISBN ---------- */
+  const getJson = u => fetch(u, { signal: AbortSignal.timeout(10000) }).then(r => r.ok ? r.json() : null).catch(() => null);
+  // Real covers by title, from Open Library. Bangla books are mostly listed there in English letters.
+  function finder() {
+    const box = $('#finder'); box.hidden = !box.hidden;
+    if (!box.hidden) { const i = $('#f_find'); if (!i.value) i.value = [$('#f_title').value, $('#f_author').value].join(' ').trim(); i.focus(); if (i.value) findCovers(); }
+  }
+  async function findCovers() {
+    const text = $('#f_find').value.trim(), say = m => { if ($('#findmsg')) $('#findmsg').textContent = m; };
+    if (!text) return;
+    if (!live) return say(t('Online lookup is off in this demo. It works on the real site.'));
+    say(t('Searching…')); $('#finds').innerHTML = '';
+    const res = await getJson(`https://openlibrary.org/search.json?q=${encodeURIComponent(text)}&limit=40&fields=title,author_name,cover_i`);
+    if ($('#f_find')?.value.trim() !== text) return;
+    if (!res) return say(t('Can’t reach the cover library. Try again shortly.'));
+    const hits = (res.docs || []).filter(x => Number.isInteger(x.cover_i) && x.cover_i > 0).slice(0, 12);
+    say(hits.length ? t('Tap the cover that matches your book.') : t('No cover found. Try fewer words, or write a Bangla name in English letters, such as Aranyak.'));
+    $('#finds').innerHTML = hits.map(x => `<button type="button" data-cover="${x.cover_i}"><img src="https://covers.openlibrary.org/b/id/${x.cover_i}-M.jpg" alt=""><span>${esc(x.title)}</span></button>`).join('');
+  }
   async function lookup() {
     const isbn = $('#f_isbn').value.replace(/[\s-]/g, ''), say = t => { if ($('#isbnmsg')) $('#isbnmsg').textContent = t; };
     if (!/^(\d{13}|\d{9}[\dXx])$/.test(isbn)) return say(t('An ISBN has 10 or 13 digits.'));
     if (!live) return say(t('Online lookup is off in this demo. It works on the real site.'));
     say(t('Searching…'));
-    const get = u => fetch(u, { signal: AbortSignal.timeout(8000) }).then(r => r.ok ? r.json() : null).catch(() => null);
-    const [o, g] = await Promise.all([get(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&jscmd=data&format=json`), get(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`)]);
-    const a = o?.['ISBN:' + isbn], v = g?.items?.[0]?.volumeInfo;
+    const a = (await getJson(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&jscmd=data&format=json`))?.['ISBN:' + isbn];
     if ($('#f_isbn')?.value.replace(/[\s-]/g, '') !== isbn) return;
-    const got = { title: v?.title || a?.title, author: (v?.authors || a?.authors?.map(x => x.name))?.join(', '), publisher: v?.publisher || a?.publishers?.[0]?.name, publication_year: (v?.publishedDate || a?.publish_date || '').match(/\d{4}/)?.[0] };
+    const got = { title: a?.title, author: a?.authors?.map(x => x.name).join(', '), publisher: a?.publishers?.[0]?.name, publication_year: (a?.publish_date || '').match(/\d{4}/)?.[0] };
     if (!got.title) return say(t('Nothing found for this ISBN. Enter the title below.'));
     for (const k in got) if (got[k] && !$('#f_' + k).value) $('#f_' + k).value = got[k];
     // Use the real cover from the web unless a photo was already taken
-    const art = (a?.cover?.large || a?.cover?.medium || v?.imageLinks?.thumbnail || '').replace(/^http:/, 'https:');
+    const art = (a.cover?.large || a.cover?.medium || '').replace(/^http:/, 'https:');
     if (art && !$('#f_cover').files.length) $('#bform').dataset.found = art;
     drawPhoto();
     say(art ? t('Found, with its real cover. Check the details, then save.') : t('Found. Check the details, then save.'));
@@ -271,7 +288,7 @@ export function startApp(store, { baseUrl, live }) {
 
   /* ---------- Clicks and forms ---------- */
   const acts = {
-    close: () => dlg.close(), new: () => form({ language: 'Bangla' }), bulk, scan, lookup, csv,
+    close: () => dlg.close(), new: () => form({ language: 'Bangla' }), bulk, scan, lookup, finder, findCovers, csv,
     lang: () => { lang = lang === 'en' ? 'bn' : 'en'; try { localStorage.libraryLang = lang; } catch {} words(); title(); me?.role ? draw() : boot(); },
     clear: () => { q = cat = status = ''; draw(); },
     logout: async () => { await store.logout(); me = null; books = []; q = cat = status = ''; loginPage(); },
@@ -290,6 +307,7 @@ export function startApp(store, { baseUrl, live }) {
     if (d.slide) { const v = el.closest('.shelf').querySelector('.vols'); return v.scrollBy({ left: d.slide * v.clientWidth * .8, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); }
     if ('cat' in d) { cat = d.cat; document.querySelectorAll('[data-cat]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cat === cat)); return drawResults(); }
     if (d.st) { status = d.st; $('#status').value = status; drawResults(); return $('.sum').scrollIntoView({ block: 'start' }); }
+    if (d.cover) { $('#f_cover').value = ''; $('#bform').dataset.found = `https://covers.openlibrary.org/b/id/${d.cover}-L.jpg`; drawPhoto(); $('#finder').hidden = true; return $('#shot').scrollIntoView({ block: 'center' }); }
     if (d.book) return showBook(d.book);
     if (d.edit) return form(books.find(b => b.id === d.edit));
     if (d.del || d.drop) {
@@ -314,7 +332,7 @@ export function startApp(store, { baseUrl, live }) {
     if (['f_cover', 'f_title', 'f_author', 'f_category'].includes(t.id)) drawPhoto();
     if (t.dataset.tag) { t.checked ? skip.delete(t.dataset.tag) : skip.add(t.dataset.tag); countTags(); }
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'f_isbn' && !e.target.closest('form').dataset.id) { e.preventDefault(); lookup(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'f_find') { e.preventDefault(); findCovers(); } if (e.key === 'Enter' && e.target.id === 'f_isbn' && !e.target.closest('form').dataset.id) { e.preventDefault(); lookup(); } });
   document.addEventListener('submit', async e => {
     e.preventDefault();
     const el = e.target, d = Object.fromEntries(new FormData(el)), btn = e.submitter;

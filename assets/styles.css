@@ -69,6 +69,7 @@ details summary{min-height:46px;display:flex;align-items:center;justify-content:
 video{width:100%;max-height:260px;object-fit:cover;border-radius:16px;background:#000}
 .scroll{overflow-x:auto;max-height:260px}table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;padding:7px 10px 7px 0;border-bottom:1px solid var(--line)}tr.dup{color:var(--soft);text-decoration:line-through}
 .photo{display:grid;grid-template-columns:104px minmax(0,1fr);gap:20px;align-items:center;margin:0 0 16px;padding-bottom:20px}.photo .row{margin-top:12px}
+#finder{grid-column:1/-1}#finder p{margin:8px 0}#finds{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:12px}#finds button{border:0;border-radius:12px;background:var(--bg);padding:7px;cursor:pointer;font-size:13px;line-height:1.25}#finds button:hover{background:#fff}#finds img{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:7px;background:var(--deep);margin-bottom:5px}#finds span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 /* QR printing */
 .tags{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:18px}
 .tag{display:block;border:1px solid var(--line);border-radius:18px;padding:12px;background:#fff;text-align:center;position:relative;cursor:pointer}.tag svg{width:96px;margin:auto}.tag input{position:absolute;left:10px;top:10px}
