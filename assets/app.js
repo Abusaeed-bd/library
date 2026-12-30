@@ -1,5 +1,6 @@
 // Screens and actions. All data comes through store (store.js).
 import { BN, ONE, BN_HEADS } from './bn.js';
+import { bookCover, kindBook, stack } from './covers.js';
 
 export function startApp(store, { baseUrl, live }) {
   // Text in the code is English; bn.js holds the Bangla version. "|2" only tells apart two uses of the same word.
@@ -21,9 +22,6 @@ export function startApp(store, { baseUrl, live }) {
   let STATUS, NOSHELF;
   const words = () => { STATUS = { Unread: t('Unread'), Reading: t('Reading'), Read: t('Read') }; NOSHELF = t('No shelf set'); };
   words();
-  const CLOTH = ['#8f2d2a', '#0f6674', '#a8641a', '#3b4a8c', '#5b2f56', '#54632c', '#b04a2f', '#24505f', '#7a3b1d', '#2c3f63'];
-  const hash = s => { let h = 7; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) >>> 0; return h; };
-  const cloth = b => CLOTH[hash(b.title) % CLOTH.length];
   const late = b => b.is_borrowed && b.due_on && b.due_on < today();
 
   let me = null, books = [], tab = 'books', view = 'shelf', q = '', cat = '', status = '', skip = new Set(), stream = null;
@@ -61,11 +59,17 @@ export function startApp(store, { baseUrl, live }) {
   addEventListener('popstate', () => dlg.open && dlg.close());
 
   /* ---------- Small parts ---------- */
-  const coverHtml = (b, short) => `<div class="cover" style="background:${cloth(b)}">${b.cover_url ? `<img src="${esc(b.cover_url)}" alt="" loading="lazy">` : esc(short ? [...new Intl.Segmenter('bn').segment(b.title)][0]?.segment : b.title)}</div>`;
-  const spine = b => {
-    const h = hash(b.id + b.title);
-    return `<button class="spine${b.is_borrowed ? ' out' : ''}" data-book="${esc(b.id)}" style="background:${cloth(b)};width:${38 + h % 16}px;height:${176 + (h >> 4) % 46}px" title="${esc(b.title)}" aria-label="${esc(b.title + (b.is_borrowed ? t(', on loan') : ''))}"><span>${esc(b.title)}</span></button>`;
+  const ICON = {
+    books: '<path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/>',
+    loans: '<path d="M4 8h14l-4-4M20 16H6l4 4"/>',
+    labels: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2"/>',
+    family: '<circle cx="9" cy="8" r="3.500"/><path d="M3 20c0-4 2.500-6 6-6s6 2 6 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3 2.700 3 5.500"/>',
+    prev: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', find: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l5 5"/>'
   };
+  const icon = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+  const coverHtml = b => bookCover(b, esc);
+  const volume = b => `<button class="vol${b.is_borrowed ? ' out' : ''}" data-book="${esc(b.id)}">${coverHtml(b)}<strong>${esc(b.title)}</strong><small>${esc(b.author || '')}</small>${b.is_borrowed ? `<span class="tagout">${t('On loan')}</span>` : ''}</button>`;
+  const count = k => books.filter(b => k === 'out' ? b.is_borrowed : b.reading_status === k).length;
   // The serial number keeps the QR small and easy to scan
   const qrUrl = b => baseUrl + (b.book_code ? '?b=' + encodeURIComponent(b.book_code) : '?id=' + encodeURIComponent(b.id));
   const bySerial = (a, b) => String(a.book_code).localeCompare(String(b.book_code), 'en', { numeric: true });
@@ -77,23 +81,33 @@ export function startApp(store, { baseUrl, live }) {
   /* ---------- Pages ---------- */
   function results() {
     const list = found();
-    if (!books.length) return `<div class="none"><h2>${t('The shelves are empty')}</h2><p class="soft">${owner() ? t('Add your first book, or bring in a whole list from Excel.') : t('Books will appear here once they are added.')}</p>${owner() ? `<div class="row" style="justify-content:center"><button class="btn main" data-do="new">${t('Add book')}</button><button class="btn" data-do="bulk">${t('Add many')}</button></div>` : ''}</div>`;
+    if (!books.length) return `<div class="none">${stack()}<h2>${t('The shelves are empty')}</h2><p class="soft">${owner() ? t('Add your first book, or bring in a whole list from Excel.') : t('Books will appear here once they are added.')}</p>${owner() ? `<div class="row" style="justify-content:center"><button class="btn main" data-do="new">${t('Add book')}</button><button class="btn" data-do="bulk">${t('Add many')}</button></div>` : ''}</div>`;
     if (!list.length) return `<div class="none"><h2>${t('No matching books')}</h2><p class="soft">${t('Try another spelling, or clear the filters.')}</p><button class="btn" data-do="clear">${t('Show all books')}</button></div>`;
-    if (view === 'list') return `<ul class="list">${list.map(b => `<li><button class="item" data-book="${esc(b.id)}">${coverHtml(b, true)}<div><strong>${esc(b.title)}</strong><span class="soft small">${esc([b.author, b.category].filter(Boolean).join(' · '))}</span></div><div class="end">${b.is_borrowed ? `<span class="warn">${t('On loan')}</span>` : esc(b.shelf_location || '')}<br><span class="soft">${esc(b.book_code || '')}</span></div></button></li>`).join('')}</ul>`;
+    if (view === 'list') return `<ul class="list">${list.map(b => `<li><button class="item" data-book="${esc(b.id)}">${coverHtml(b)}<div><strong>${esc(b.title)}</strong><span class="soft small">${esc([b.author, b.category].filter(Boolean).join(' · '))}</span></div><div class="end">${b.is_borrowed ? `<span class="warn">${t('On loan')}</span>` : esc(b.shelf_location || '')}<br><span class="soft">${esc(b.book_code || '')}</span></div></button></li>`).join('')}</ul>`;
     const shelves = Map.groupBy ? Map.groupBy(list, b => b.shelf_location || NOSHELF) : list.reduce((m, b) => { const k = b.shelf_location || NOSHELF; m.has(k) ? m.get(k).push(b) : m.set(k, [b]); return m; }, new Map());
     const names = [...shelves.keys()].sort((a, b) => (a === NOSHELF) - (b === NOSHELF) || a.localeCompare(b, 'bn', { numeric: true }));
-    return `<div class="case">${names.map(n => `<section class="shelf wrap"><h3>${esc(n)} <small>${num(shelves.get(n).length)}${t(' books', shelves.get(n).length)}</small></h3><div class="spines">${shelves.get(n).map(spine).join('')}</div></section>`).join('')}</div>`;
+    const rows = names.map(n => `<section class="shelf"><div class="row apart"><h2>${esc(n)} <small>${num(shelves.get(n).length)}${t(' books', shelves.get(n).length)}</small></h2><div class="slide"><button data-slide="-1" aria-label="${t('Previous books')}">${icon('prev')}</button><button data-slide="1" aria-label="${t('More books')}">${icon('next')}</button></div></div><div class="vols">${shelves.get(n).map(volume).join('')}</div></section>`);
+    if (!q && !cat && !status) rows.splice(1, 0, banner());
+    return rows.join('');
   }
-  const drawResults = () => { const r = $('#results'); if (r) r.innerHTML = results(); };
+  function banner() {
+    const read = count('Read'), card = (k, label) => `<button data-st="${k}"><b>${num(count(k))}</b><span>${label}</span></button>`;
+    return `<section class="banner">${stack()}<div><h2>${t('{a} of {b} read').replace('{a}', num(read)).replace('{b}', num(books.length))}</h2><div class="bar"><i style="width:${read / books.length * 100}%"></i></div><button class="btn main" data-do="pick">${t('Pick a book for me')}</button></div><div class="cards">${card('Unread', t('Still to read'))}${card('Reading', t('Reading now'))}${card('out', t('Out on loan'))}</div></section>`;
+  }
+  const kinds = () => { const c = uniq('category'); return c.length ? [null, ...c].map((k, i) => `<button data-cat="${esc(k ?? '')}" aria-pressed="${(k ?? '') === cat}">${kindBook(k, i)}<span>${k === null ? t('All') : esc(k)}</span></button>`).join('') : ''; };
+  // Arrows show only where a shelf is wider than the screen
+  const arrows = () => document.querySelectorAll('.shelf').forEach(s => { const v = s.querySelector('.vols'); s.querySelector('.slide').hidden = v.scrollWidth <= v.clientWidth + 2; });
+  const drawResults = () => { const r = $('#results'); if (r) { r.innerHTML = results(); arrows(); } };
+  addEventListener('resize', arrows);
+  document.fonts?.ready.then(arrows);
 
   const pages = {
-    books: () => `<div class="wrap"><div class="row apart"><div><h1>${num(books.length)}${t(' books', books.length)}</h1><p class="soft">${num(uniq('author').length)}${t(' authors, ', uniq('author').length)}${num(books.filter(b => b.reading_status === 'Read').length)}${t(' read, ', books.filter(b => b.reading_status === 'Read').length)}${num(books.filter(b => b.is_borrowed).length)}${t(' on loan', books.filter(b => b.is_borrowed).length)}</p></div>
-      ${owner() ? `<div class="row"><button class="btn" data-do="bulk">${t('Add many')}</button><button class="btn main" data-do="new">${t('Add book')}</button></div>` : ''}</div>
-      <div class="find"><input id="q" type="search" placeholder="${t('Search by title, author, shelf or number')}" aria-label="${t('Search books')}" value="${esc(q)}">
-      <select id="cat" aria-label="${t('Category')}"><option value="">${t('All categories')}</option>${uniq('category').map(c => `<option${c === cat ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
-      <select id="status" aria-label="${t('Status')}"><option value="">${t('Any status')}</option>${[...Object.entries(STATUS), ['out', t('On loan')]].map(([k, v]) => `<option value="${k}"${k === status ? ' selected' : ''}>${v}</option>`).join('')}</select>
-      <div class="view"><button data-view="shelf" aria-pressed="${view === 'shelf'}">${t('Shelf')}</button><button data-view="list" aria-pressed="${view === 'list'}">${t('List')}</button></div></div>
-      <div id="results">${results()}</div></div>`,
+    books: () => `<div class="find"><label class="search">${icon('find')}<input id="q" type="search" placeholder="${t('Search by title, author, shelf or number')}" aria-label="${t('Search books')}" value="${esc(q)}"></label>
+      ${owner() ? `<button class="btn main" data-do="new">${t('Add book')}</button><button class="btn" data-do="bulk">${t('Add many')}</button>` : ''}</div>
+      <div class="kinds" aria-label="${t('Category')}">${kinds()}</div>
+      <div class="row apart sum"><h1>${num(books.length)}${t(' books', books.length)}</h1><div class="row"><select id="status" aria-label="${t('Status')}"><option value="">${t('Any status')}</option>${[...Object.entries(STATUS), ['out', t('On loan')]].map(([k, v]) => `<option value="${k}"${k === status ? ' selected' : ''}>${v}</option>`).join('')}</select>
+      <div class="view"><button data-view="shelf" aria-pressed="${view === 'shelf'}">${t('Shelf')}</button><button data-view="list" aria-pressed="${view === 'list'}">${t('List')}</button></div></div></div>
+      <div id="results">${results()}</div>`,
     loans: () => {
       const out = books.filter(b => b.is_borrowed).sort((a, b) => (a.due_on || '9999').localeCompare(b.due_on || '9999'));
       return `<div class="wrap"><h1>${t('On loan: ')}${num(out.length)}${t(' books', out.length)}</h1><p class="soft" style="margin-bottom:18px">${t('To lend a book, open it and press "Lend".')}</p>${out.length ? `<ul class="list">${out.map(b => `<li class="row apart" style="padding:12px 0"><div><strong>${esc(b.title)}</strong><p class="small">${esc(b.borrowed_by || t('No name recorded'))}${b.borrowed_on ? `, <span class="soft">${since(b.borrowed_on)}</span>` : ''}</p>${b.due_on ? `<p class="small ${late(b) ? 'warn' : 'soft'}">${late(b) ? t('Overdue since ') : t('Due: ')}${day(b.due_on)}</p>` : ''}</div><button class="btn" data-back="${esc(b.id)}">${t('Returned')}</button></li>`).join('')}</ul>` : `<div class="none"><h2>${t('Every book is home')}</h2></div>`}</div>`;
@@ -111,7 +125,10 @@ export function startApp(store, { baseUrl, live }) {
   function draw() {
     if (!owner()) tab = 'books';
     const tabs = [['books', t('Books')], ['loans', t('Loans')], ['labels', t('QR labels')], ['family', t('Family')]];
-    root.innerHTML = `<header class="top"><div class="wrap"><b>${t('My Library')}</b>${owner() ? `<nav aria-label="${t('Menu')}">${tabs.map(([k, t]) => `<button data-tab="${k}"${k === tab ? ' aria-current="page"' : ''}>${t}</button>`).join('')}</nav>` : ''}${langBtn()}<button class="btn" data-do="logout">${t('Log out')}</button></div></header><main>${pages[tab]()}</main>`;
+    const out = books.filter(b => b.is_borrowed).sort((a, b) => (a.due_on || '9999').localeCompare(b.due_on || '9999'));
+    const panel = owner() && tab === 'books' && books.length ? `<aside class="panel"><h2>${t('Out on loan')}</h2>${out.length ? out.map(b => `<div class="lent"><button class="mini" data-book="${esc(b.id)}" aria-label="${esc(b.title)}">${coverHtml(b)}</button><div><strong>${esc(b.title)}</strong><p>${esc(b.borrowed_by || t('No name recorded'))}</p>${b.due_on ? `<p class="${late(b) ? 'warn' : 'soft'}">${late(b) ? t('Overdue since ') : t('Due: ')}${day(b.due_on)}</p>` : ''}<button class="btn" data-back="${esc(b.id)}">${t('Returned')}</button></div></div>`).join('') : `<p class="soft">${t('Every book is home')}</p>`}</aside>` : '';
+    root.innerHTML = `<div class="app${panel ? ' three' : ''}"><header class="side"><b class="logo">${t('My Library')}</b>${owner() ? `<nav aria-label="${t('Menu')}">${tabs.map(([k, t]) => `<button data-tab="${k}"${k === tab ? ' aria-current="page"' : ''}><span class="dot">${icon(k)}</span>${t}</button>`).join('')}</nav>` : ''}<div class="acts">${langBtn()}<button class="btn" data-do="logout">${t('Log out')}</button></div></header><main>${pages[tab]()}</main>${panel}</div>`;
+    arrows();
     if (tab === 'labels') countTags();
     if (tab === 'family') drawMembers();
   }
@@ -242,6 +259,7 @@ export function startApp(store, { baseUrl, live }) {
     clear: () => { q = cat = status = ''; draw(); },
     logout: async () => { await store.logout(); me = null; books = []; q = cat = status = ''; loginPage(); },
     print: () => live ? print() : toast(t('Printing is off in the demo. It works on the real site.')),
+    pick: () => { const u = books.filter(b => b.reading_status !== 'Read' && !b.is_borrowed); u.length ? showBook(u[Math.floor(Math.random() * u.length)].id) : toast(t('You have read every book. Time for a new one!')); },
     all: () => { skip.clear(); draw(); }, nil: () => { skip = new Set(books.map(b => b.id)); draw(); }, retry: boot
   };
   document.addEventListener('click', async e => {
@@ -250,6 +268,9 @@ export function startApp(store, { baseUrl, live }) {
     if (d.do) return acts[d.do]();
     if (d.tab) { tab = d.tab; draw(); return scrollTo(0, 0); }
     if (d.view) { view = d.view; try { localStorage.libraryView = view; } catch {} document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === view)); return drawResults(); }
+    if (d.slide) { const v = el.closest('.shelf').querySelector('.vols'); return v.scrollBy({ left: d.slide * v.clientWidth * .8, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); }
+    if ('cat' in d) { cat = d.cat; document.querySelectorAll('[data-cat]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cat === cat)); return drawResults(); }
+    if (d.st) { status = d.st; $('#status').value = status; drawResults(); return $('.sum').scrollIntoView({ block: 'start' }); }
     if (d.book) return showBook(d.book);
     if (d.edit) return form(books.find(b => b.id === d.edit));
     if (d.del || d.drop) {
@@ -269,7 +290,6 @@ export function startApp(store, { baseUrl, live }) {
   document.addEventListener('input', e => {
     const t = e.target;
     if (t.id === 'q') { q = t.value; drawResults(); }
-    if (t.id === 'cat') { cat = t.value; drawResults(); }
     if (t.id === 'status') { status = t.value; drawResults(); }
     if (t.id === 'paste') peek();
     if (t.dataset.tag) { t.checked ? skip.delete(t.dataset.tag) : skip.add(t.dataset.tag); countTags(); }
@@ -298,7 +318,7 @@ export function startApp(store, { baseUrl, live }) {
 
   /* ---------- Start ---------- */
   function loginPage() {
-    root.innerHTML = `<form id="login" class="login"><div style="text-align:right">${langBtn()}</div><div class="spines" aria-hidden="true">${CLOTH.slice(0, 9).map((c, i) => `<i class="spine" style="background:${c};width:${26 + i * 7 % 17}px;height:${84 + i * 29 % 45}px"></i>`).join('')}</div><h1>${t('My Library')}</h1><p class="soft">${t('For family only. Log in once and this device will remember you.')}</p><label><span>${t('Email')}</span><input id="lmail" name="email" type="email" autocomplete="username" required></label><label><span>${t('Password')}</span><input id="lpass" name="password" type="password" autocomplete="current-password" required></label><button class="btn main">${t('Log in')}</button><p class="warn" role="alert"></p></form>`;
+    root.innerHTML = `<form id="login" class="login"><div style="text-align:right">${langBtn()}</div>${stack()}<h1>${t('My Library')}</h1><p class="soft">${t('For family only. Log in once and this device will remember you.')}</p><label><span>${t('Email')}</span><input id="lmail" name="email" type="email" autocomplete="username" required></label><label><span>${t('Password')}</span><input id="lpass" name="password" type="password" autocomplete="current-password" required></label><button class="btn main">${t('Log in')}</button><p class="warn" role="alert"></p></form>`;
   }
   const stop = (t, p, b) => root.innerHTML = `<div class="none" style="padding-top:22vh"><h2>${t}</h2><p class="soft">${esc(p)}</p><div class="row" style="justify-content:center">${b}${langBtn()}</div></div>`;
   async function boot() {

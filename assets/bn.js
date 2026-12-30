@@ -133,7 +133,16 @@ export const BN = {
   ' is logged in. Ask the library owner to add you.': ' দিয়ে লগইন করেছেন। লাইব্রেরির মালিককে বলুন আপনাকে যোগ করতে।',
   'Check again': 'আবার দেখুন',
   'The library could not be opened': 'লাইব্রেরি খোলা গেল না',
-  'Try again': 'আবার চেষ্টা করুন'
+  'Try again': 'আবার চেষ্টা করুন',
+  'All': 'সব',
+  '{a} of {b} read': '{b}টির মধ্যে {a}টি পড়া',
+  'Pick a book for me': 'একটা বই বেছে দিন',
+  'Still to read': 'পড়া বাকি',
+  'Reading now': 'এখন পড়ছি',
+  'Out on loan': 'ধারে আছে',
+  'You have read every book. Time for a new one!': 'সব বই পড়া শেষ। এবার নতুন বই চাই!',
+  'Previous books': 'আগের বই',
+  'More books': 'আরও বই'
 };
 
 // English singular forms ("1 book")
@@ -152,4 +161,18 @@ export const BN_HEADS = {
   category: ['ক্যাটাগরি', 'ধরন', 'বিষয়', 'বিষয়'],
   shelf_location: ['তাক', 'কোন তাকে'],
   publisher: ['প্রকাশনী', 'প্রকাশক']
+};
+
+// Bangla category words, used to choose the picture on a cover
+export const BN_KINDS = {
+  crime: ['গোয়েন্দা', 'রহস্য', 'থ্রিলার', 'অপরাধ'],
+  story: ['গল্প'],
+  poetry: ['কবিতা', 'কাব্য', 'ছড়া'],
+  history: ['ইতিহাস', 'রাজনীতি', 'মুক্তিযুদ্ধ'],
+  life: ['জীবনী', 'স্মৃতিকথা'],
+  faith: ['ধর্ম', 'ইসলাম', 'কুরআন', 'হাদিস'],
+  science: ['বিজ্ঞান', 'প্রযুক্তি', 'গণিত'],
+  growth: ['উন্নয়ন', 'ব্যবসা', 'অনুপ্রেরণা', 'স্বাস্থ্য'],
+  child: ['শিশু', 'কিশোর', 'কমিক'],
+  novel: ['উপন্যাস', 'সাহিত্য', 'চিরায়ত']
 };
