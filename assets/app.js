@@ -154,14 +154,25 @@ export function startApp(store, { baseUrl, live }) {
   }
 
   /* ---------- Add and edit ---------- */
+  // The cover beside the photo buttons: the new photo, the saved one, or the drawn cover
+  let shotUrl = '';
+  const photoHtml = b => coverHtml({ ...b, title: b.title || t('Title') });
+  function drawPhoto() {
+    const el = $('#bform'), file = $('#f_cover').files[0], old = books.find(b => b.id === el.dataset.id);
+    URL.revokeObjectURL(shotUrl); shotUrl = file ? URL.createObjectURL(file) : '';
+    const url = shotUrl || el.dataset.found || (el.dataset.nophoto ? '' : old?.cover_url || '');
+    $('#shot').innerHTML = photoHtml({ book_code: old?.book_code, title: $('#f_title').value, author: $('#f_author').value, category: $('#f_category').value, cover_url: url });
+    $('#unphoto').hidden = !url;
+  }
+  function choosePhoto(camera) { const i = $('#f_cover'); camera ? i.setAttribute('capture', 'environment') : i.removeAttribute('capture'); i.click(); }
   function form(b = {}, note = '') {
     const f = (n, l, x = '') => `<label><span>${l}</span><input id="f_${n}" name="${n}" value="${esc(b[n])}" ${x}></label>`;
     const camera = live && 'BarcodeDetector' in window && navigator.mediaDevices;
     openDlg(b.id ? t('Edit') : t('Add book'), `<p class="small" id="fnote" role="status">${esc(note)}</p><form id="bform" data-id="${esc(b.id || '')}">
+      <div class="box photo"><div id="shot">${photoHtml(b)}</div><div><h3>${t('Cover photo')}</h3><p class="small soft">${t('Optional. Without one, the app draws a cover.')}</p><div class="row"><button type="button" class="btn main" data-do="snap">${t('Take photo')}</button><button type="button" class="btn" data-do="gallery">${t('From gallery')}</button><button type="button" class="btn bad" data-do="unphoto" id="unphoto"${b.cover_url ? '' : ' hidden'}>${t('Remove photo')}</button></div></div><input id="f_cover" name="cover" type="file" accept="image/*" hidden></div>
       ${b.id ? '' : `<div class="box" style="margin:0 0 16px"><label><span>${t('Have an ISBN? Enter it first and we may find the title')}</span></label><div class="row" style="flex-wrap:nowrap"><input id="f_isbn" name="isbn" inputmode="numeric" aria-label="ISBN" value="${esc(b.isbn)}">${camera ? `<button type="button" class="btn" data-do="scan">${t('Scan')}</button>` : ''}<button type="button" class="btn" data-do="lookup">${t('Find')}</button></div><div id="cam"></div><p class="small soft" id="isbnmsg" role="status">${t('Bangla books are often not listed. If so, fill in the details below.')}</p></div>`}
       <div class="grid"><label class="all"><span>${t('Title')}</span><input id="f_title" name="title" required value="${esc(b.title)}"></label>${f('author', t('Author'), 'list="l_author"')}${f('category', t('Category'), 'list="l_category"')}${f('shelf_location', t('Shelf|2'), `list="l_shelf_location" placeholder="${t('e.g. Shelf 1')}"`)}
-      <label><span>${t('Reading status')}</span><select id="f_reading_status" name="reading_status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === (b.reading_status || 'Unread') ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-      <label class="all"><span>${t('Cover photo')}</span><input id="f_cover" name="cover" type="file" accept="image/*"></label></div>
+      <label><span>${t('Reading status')}</span><select id="f_reading_status" name="reading_status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === (b.reading_status || 'Unread') ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>
       <details${b.id ? ' open' : ''}><summary>${t('More details')}</summary><div class="grid">${b.id ? f('isbn', 'ISBN', 'inputmode="numeric"') : ''}${f('publisher', t('Publisher'), 'list="l_publisher"')}${f('publication_year', t('Year'), 'type="number" min="1000" max="2100"')}${f('language', t('Language'), 'list="l_language"')}${f('purchase_date', t('Date bought'), 'type="date"')}${f('purchase_price', t('Price (BDT)'), 'type="number" min="0" step="any"')}<label class="all"><span>${t('Notes')}</span><textarea id="f_notes" name="notes" rows="3">${esc(b.notes)}</textarea></label></div></details>
       ${['author', 'category', 'shelf_location', 'publisher', 'language'].map(k => `<datalist id="l_${k}">${uniq(k).map(v => `<option value="${esc(v)}">`).join('')}</datalist>`).join('')}
       <p class="warn small" id="ferr" role="alert"></p><div class="row" style="margin-top:14px"><button class="btn main" value="done">${t('Save')}</button>${b.id ? '' : `<button class="btn" value="next">${t('Save and add next')}</button>`}</div></form>`);
@@ -176,6 +187,8 @@ export function startApp(store, { baseUrl, live }) {
   async function saveForm(el, next) {
     const d = Object.fromEntries(new FormData(el)), file = d.cover, id = el.dataset.id; delete d.cover;
     for (const k in d) d[k] = d[k].trim() || null;
+    if (!file?.size && el.dataset.found) d.cover_url = el.dataset.found;
+    else if (!file?.size && el.dataset.nophoto) d.cover_url = null;
     if (d.isbn) d.isbn = d.isbn.replace(/[\s-]/g, '');
     if (!d.title) return $('#ferr').textContent = t('Enter a title.');
     if (!id && twice !== key(d) && books.some(b => key(b) === key(d))) { twice = key(d); return $('#ferr').textContent = t('You already have this book. If it is another copy, press Save again.'); }
@@ -204,7 +217,11 @@ export function startApp(store, { baseUrl, live }) {
     const got = { title: v?.title || a?.title, author: (v?.authors || a?.authors?.map(x => x.name))?.join(', '), publisher: v?.publisher || a?.publishers?.[0]?.name, publication_year: (v?.publishedDate || a?.publish_date || '').match(/\d{4}/)?.[0] };
     if (!got.title) return say(t('Nothing found for this ISBN. Enter the title below.'));
     for (const k in got) if (got[k] && !$('#f_' + k).value) $('#f_' + k).value = got[k];
-    say(t('Found. Check the details, then save.'));
+    // Use the real cover from the web unless a photo was already taken
+    const art = (a?.cover?.large || a?.cover?.medium || v?.imageLinks?.thumbnail || '').replace(/^http:/, 'https:');
+    if (art && !$('#f_cover').files.length) $('#bform').dataset.found = art;
+    drawPhoto();
+    say(art ? t('Found, with its real cover. Check the details, then save.') : t('Found. Check the details, then save.'));
   }
   async function scan() {
     try {
@@ -259,6 +276,8 @@ export function startApp(store, { baseUrl, live }) {
     clear: () => { q = cat = status = ''; draw(); },
     logout: async () => { await store.logout(); me = null; books = []; q = cat = status = ''; loginPage(); },
     print: () => live ? print() : toast(t('Printing is off in the demo. It works on the real site.')),
+    snap: () => choosePhoto(true), gallery: () => choosePhoto(false),
+    unphoto: () => { $('#f_cover').value = ''; $('#bform').dataset.nophoto = 1; delete $('#bform').dataset.found; drawPhoto(); },
     pick: () => { const u = books.filter(b => b.reading_status !== 'Read' && !b.is_borrowed); u.length ? showBook(u[Math.floor(Math.random() * u.length)].id) : toast(t('You have read every book. Time for a new one!')); },
     all: () => { skip.clear(); draw(); }, nil: () => { skip = new Set(books.map(b => b.id)); draw(); }, retry: boot
   };
@@ -292,6 +311,7 @@ export function startApp(store, { baseUrl, live }) {
     if (t.id === 'q') { q = t.value; drawResults(); }
     if (t.id === 'status') { status = t.value; drawResults(); }
     if (t.id === 'paste') peek();
+    if (['f_cover', 'f_title', 'f_author', 'f_category'].includes(t.id)) drawPhoto();
     if (t.dataset.tag) { t.checked ? skip.delete(t.dataset.tag) : skip.add(t.dataset.tag); countTags(); }
   });
   document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'f_isbn' && !e.target.closest('form').dataset.id) { e.preventDefault(); lookup(); } });

@@ -1,5 +1,5 @@
 // Caches only the app's own files, never book data. Always fetches the newest files when online.
-const CACHE = 'library-v4';
+const CACHE = 'library-v5';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

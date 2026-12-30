@@ -142,7 +142,12 @@ export const BN = {
   'Out on loan': 'ধারে আছে',
   'You have read every book. Time for a new one!': 'সব বই পড়া শেষ। এবার নতুন বই চাই!',
   'Previous books': 'আগের বই',
-  'More books': 'আরও বই'
+  'More books': 'আরও বই',
+  'Found, with its real cover. Check the details, then save.': 'আসল প্রচ্ছদসহ পাওয়া গেছে। মিলিয়ে দেখে সেভ করুন।',
+  'Take photo': 'ছবি তুলুন',
+  'From gallery': 'গ্যালারি থেকে',
+  'Remove photo': 'ছবি সরান',
+  'Optional. Without one, the app draws a cover.': 'না দিলেও চলে। তখন অ্যাপ নিজেই মলাট আঁকবে।'
 };
 
 // English singular forms ("1 book")
