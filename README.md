@@ -10,5 +10,6 @@ Open it: https://abusaeed-bd.github.io/library/
 - `assets/store.js`: database access
 - `assets/bn.js`: Bangla text for the app
 - `.github/workflows/library-keepalive.yml`: keeps the free database awake. If GitHub turns it off after 60 days without repository activity, turn it on again under Actions.
+- `android/`: a small Android app that opens the site full screen
 
 Books, prices and passwords are never stored in this repository.
