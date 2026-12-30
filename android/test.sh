@@ -9,7 +9,8 @@ mkdir -p /tmp/out/pics && adb exec-out run-as $P tar c -C files pics | tar x -C 
 adb logcat -d -t 400 '*:E' > /tmp/out/logcat.txt
 
 { adb uninstall $P
-"$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/apksigner" sign --ks ~/.android/debug.keystore --ks-pass pass:android --out /tmp/release.apk release/*.apk
+keytool -genkeypair -keystore /tmp/t.jks -alias t -keyalg RSA -validity 9 -storepass android -keypass android -dname CN=t
+"$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/apksigner" sign --ks /tmp/t.jks --ks-pass pass:android --out /tmp/release.apk release/*.apk
 adb install /tmp/release.apk; adb logcat -c
 adb shell am start -W -a android.intent.action.VIEW -d 'https://abusaeed-bd.github.io/library/?b=BK-0001' $P; } 2>&1 | tee /tmp/out/release-steps.txt; sleep 8
 adb exec-out screencap -p > /tmp/out/pics/20_release.png
