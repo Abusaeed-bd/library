@@ -4,6 +4,8 @@ A private catalogue of our family's books, with shelves, loans and a QR label fo
 
 Open it: https://abusaeed-bd.github.io/library/
 
+Android app: [download My-Library.apk](https://github.com/Abusaeed-bd/library/releases/latest/download/My-Library.apk)
+
 - `setup/database.sql`: run once in the Supabase SQL Editor
 - `config.js`: database and site addresses
 - `assets/app.js`: screens and actions
