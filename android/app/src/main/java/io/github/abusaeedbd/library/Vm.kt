@@ -18,6 +18,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -121,8 +123,10 @@ class LibraryVm(app: Application, private val saved: SavedStateHandle) : Android
         refresh(quiet = true)
     }
 
+    private val syncing = Mutex() // one sync at a time, so a waiting book is never sent twice
     fun refresh(quiet: Boolean = false) {
         viewModelScope.launch {
+            if (!syncing.tryLock()) return@launch
             busy = true
             try {
                 val m = api.me()
@@ -138,7 +142,7 @@ class LibraryVm(app: Application, private val saved: SavedStateHandle) : Android
                 offline = e is IOException
                 if (phase != "ready") phase = "error"
                 if (!offline || !quiet) note = problem(e)
-            } finally { busy = false }
+            } finally { busy = false; syncing.unlock() }
         }
     }
 
@@ -235,7 +239,7 @@ class LibraryVm(app: Application, private val saved: SavedStateHandle) : Android
             } else {
                 row.put("id", UUID.randomUUID().toString())
                 try {
-                    if (waiting.isNotEmpty()) flush()
+                    if (waiting.isNotEmpty()) syncing.withLock { flush() }
                     var b = Book(api.insert(row)); uploaded = listOf(b) + uploaded
                     if (photo != null) try { b = Book(api.update(b.id, JSONObject().put("cover_url", api.upload(b.id, File(photo).readBytes())))); uploaded = uploaded.map { if (it.id == b.id) b else it } }
                     catch (e: Exception) { if (e is CancellationException) throw e; message = t("Saved, but the photo did not upload.") }

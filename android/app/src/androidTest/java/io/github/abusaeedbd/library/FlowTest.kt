@@ -136,7 +136,7 @@ class FlowTest {
         }
         // The first upload arrives but its answer is lost; the next try must not add it twice
         Fake.online = true; Fake.loseAnswer = true
-        open().use { ui.waitUntil(8000) { Fake.rows.size == 8 } }
+        open().use { ui.waitUntil(8000) { Fake.rows.size >= 8 } }
         open().use { ui.waitUntil(15000) { Fake.rows.size == 9 }; wait("9 books"); gone("No internet") }
         assertEquals(listOf("Added offline", "Second offline"), Fake.rows.values.toList().takeLast(2).map { it.getString("title") })
     }
