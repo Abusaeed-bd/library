@@ -8,10 +8,10 @@ adb shell am instrument -w $P.test/androidx.test.runner.AndroidJUnitRunner | tee
 mkdir -p /tmp/out/pics && adb exec-out run-as $P tar c -C files pics | tar x -C /tmp/out || true
 adb logcat -d -t 400 '*:E' > /tmp/out/logcat.txt
 
-adb uninstall $P
+{ adb uninstall $P
 "$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/apksigner" sign --ks ~/.android/debug.keystore --ks-pass pass:android --out /tmp/release.apk release/*.apk
 adb install /tmp/release.apk; adb logcat -c
-adb shell am start -W -a android.intent.action.VIEW -d 'https://abusaeed-bd.github.io/library/?b=BK-0001' $P; sleep 8
+adb shell am start -W -a android.intent.action.VIEW -d 'https://abusaeed-bd.github.io/library/?b=BK-0001' $P; } 2>&1 | tee /tmp/out/release-steps.txt; sleep 8
 adb exec-out screencap -p > /tmp/out/pics/20_release.png
 adb logcat -d | grep -E 'FATAL|AndroidRuntime' > /tmp/out/release.log
 echo "release running: $(adb shell pidof $P)" | tee -a /tmp/out/test.log

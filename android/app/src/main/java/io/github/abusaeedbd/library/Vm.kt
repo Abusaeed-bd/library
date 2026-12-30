@@ -48,6 +48,7 @@ class Store(ctx: Context) {
 
 class LibraryVm(app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app) {
     private val api = Deps.api(app)
+    private val syncing = Mutex() // one sync at a time, so a waiting book is never sent twice
     private val store = Store(app)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -123,7 +124,6 @@ class LibraryVm(app: Application, private val saved: SavedStateHandle) : Android
         refresh(quiet = true)
     }
 
-    private val syncing = Mutex() // one sync at a time, so a waiting book is never sent twice
     fun refresh(quiet: Boolean = false) {
         viewModelScope.launch {
             if (!syncing.tryLock()) return@launch
