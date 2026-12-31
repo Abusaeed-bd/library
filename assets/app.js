@@ -1,13 +1,15 @@
 // Screens and actions. All data comes through store (store.js).
 import { BN, ONE, BN_HEADS } from './bn.js';
 import { bookCover, kindBook, stack } from './covers.js';
+import { makePanel } from './panel.js';
+import { makeVisitor } from './visitor.js';
 
 export function startApp(store, { baseUrl, live }) {
   // Text in the code is English; bn.js holds the Bangla version. "|2" only tells apart two uses of the same word.
   let lang = 'bn';
   try { if (localStorage.libraryLang === 'en') lang = 'en'; } catch {}
   const t = (s, n) => lang === 'bn' ? BN[s] ?? s : (n === 1 && ONE[s]) || s.split('|')[0];
-  const langBtn = () => `<button class="btn" data-do="lang" lang="${lang === 'en' ? 'bn' : 'en'}">${lang === 'en' ? BN.language : 'English'}</button>`;
+  const langBtn = () => `<button class="btn round" data-do="look" aria-label="${t('Appearance')}" title="${t('Appearance')}">${icon('look')}</button><button class="btn" data-do="lang" lang="${lang === 'en' ? 'bn' : 'en'}">${lang === 'en' ? BN.language : 'English'}</button>`;
   const root = document.querySelector('#app');
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const loc = () => lang === 'en' ? 'en-GB' : 'bn-BD';
@@ -20,11 +22,13 @@ export function startApp(store, { baseUrl, live }) {
   const same = s => String(s || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
   const key = b => same(b.title) + '|' + same(b.author);
   let STATUS, NOSHELF;
-  const words = () => { STATUS = { Unread: t('Unread'), Reading: t('Reading'), Read: t('Read') }; NOSHELF = t('No shelf set'); };
+  const words = () => { STATUS = { Unread: t('Unread'), 'Want to read': t('Want to read'), Reading: t('Reading'), 'On hold': t('On hold'), Read: t('Read'), Abandoned: t('Abandoned') }; NOSHELF = t('No shelf set'); };
   words();
+  // Before the database upgrade only three states exist
+  const statuses = () => Object.entries(STATUS).filter(([k]) => x || ['Unread', 'Reading', 'Read'].includes(k));
   const late = b => b.is_borrowed && b.due_on && b.due_on < today();
 
-  let me = null, books = [], tab = 'books', view = 'shelf', group = 'shelf_location', sort = 'code', q = '', cat = '', status = '', skip = new Set(), stream = null;
+  let me = null, books = [], x = null, visiting = false, tab = 'home', view = 'shelf', group = 'shelf_location', sort = 'code', q = '', cat = '', status = '', skip = new Set(), stream = null;
   const owner = () => me?.role === 'owner';
   const title = () => { document.documentElement.lang = lang; if (live) document.title = t('My Library'); };
   title();
@@ -32,7 +36,7 @@ export function startApp(store, { baseUrl, live }) {
 
   document.body.insertAdjacentHTML('beforeend', '<dialog id="dlg" aria-labelledby="dtitle"></dialog><div id="toast" role="status"></div>');
   const dlg = $('#dlg');
-  let toastTimer;
+  let toastTimer, stepBack = false;
   const toast = t => { $('#toast').textContent = t; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').textContent = '', 3500); };
   function problem(e) {
     const m = String(e?.message || e);
@@ -40,6 +44,7 @@ export function startApp(store, { baseUrl, live }) {
     if (/invalid login/i.test(m)) return t('Wrong email or password.');
     if (/NO_SUCH_USER/.test(m)) return t('No account has this email. Create the user in Supabase first.');
     if (/library_members|schema cache|does not exist/i.test(m)) return t('The database setup has not been run yet (setup/database.sql).');
+    if (/violates|constraint/i.test(m)) return t('Those numbers don’t fit together. Check them and try again.');
     return t('That didn’t work: ') + m;
   }
 
@@ -53,10 +58,17 @@ export function startApp(store, { baseUrl, live }) {
   }
   dlg.addEventListener('close', () => {
     stopCam(); dlg.innerHTML = '';
-    if (live && history.state?.dlg) history.back();
+    if (live && history.state?.dlg) { stepBack = true; history.back(); }
   });
-  // The phone back button closes the dialog instead of leaving the app
-  addEventListener('popstate', () => dlg.open && dlg.close());
+  // The phone back button closes the dialog, or goes back to the page before
+  addEventListener('popstate', () => {
+    if (stepBack) { stepBack = false; return; }
+    if (dlg.open) return dlg.close();
+    const at = history.state?.tab || '';
+    if (visitor.ready() && (!me || at.startsWith('p-'))) { visiting = true; return visitor.go(at.startsWith('p-') ? at.slice(2) : 'home'); }
+    if (me?.role) { tab = at || first(); draw(); }
+  });
+  const mark = k => { if (live && history.state?.tab !== k) history.pushState({ tab: k }, ''); };
 
   /* ---------- Small parts ---------- */
   const ICON = {
@@ -64,7 +76,11 @@ export function startApp(store, { baseUrl, live }) {
     loans: '<path d="M4 8h14l-4-4M20 16H6l4 4"/>',
     labels: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2"/>',
     family: '<circle cx="9" cy="8" r="3.500"/><path d="M3 20c0-4 2.500-6 6-6s6 2 6 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3 2.700 3 5.500"/>',
-    prev: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', find: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l5 5"/>'
+    look: '<circle cx="12" cy="12" r="8.500"/><path d="M12 3.500v17a8.500 8.500 0 0 0 0-17z" fill="currentColor"/>',
+    home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', authors: '<path d="M4 20c1-9 6-15 16-16-1 8-6 12-12 12M4 20l7-8"/>', cats: '<path d="M4 4h7l9 9-7 7-9-9z"/><path d="M8 8h.1"/>',
+    shelves: '<path d="M4 20h16M6 20V6h4v14M10 9h4v11M15 20l-1-12 4-1 2 13"/>', files: '<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h6"/>', reading: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>',
+    notes: '<path d="M5 4h14v12l-4 4H5zM15 20v-4h4M8 9h8M8 13h5"/>', reports: '<path d="M5 20v-7M12 20V5M19 20v-10"/>', settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    menu: '<path d="M5 7h14M5 12h14M5 17h14"/>', visit: '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c4.500 5 4.500 12 0 17M12 3.500c-4.500 5-4.500 12 0 17"/>', logout: '<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>', find: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l5 5"/>'
   };
   const icon = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
   const coverHtml = b => bookCover(b, esc);
@@ -72,7 +88,7 @@ export function startApp(store, { baseUrl, live }) {
   // On the bookcase: the cover alone, with its serial on the edge of the plank
   const standing = b => `<button class="vol up${b.is_borrowed ? ' out' : ''}" data-book="${esc(b.id)}" title="${esc([b.title, b.author].filter(Boolean).join('\n'))}" aria-label="${esc(b.title + (b.is_borrowed ? ', ' + t('On loan') : ''))}">${coverHtml(b)}${b.is_borrowed ? `<span class="tagout">${t('On loan')}</span>` : ''}<i class="edge">${esc((b.book_code || '').replace(/^\D+/, ''))}</i></button>`;
   const line = b => `<li><button class="item" data-book="${esc(b.id)}">${coverHtml(b)}<span class="what"><strong>${esc(b.title)}</strong><em>${esc(b.author || '')}</em><small>${esc([b.category, b.shelf_location && shelfName(b.shelf_location), b.book_code].filter(Boolean).join(' · '))}</small></span></button>
-    ${b.is_borrowed ? `<span class="pill away">${t('On loan')}</span>` : owner() ? `<select class="pill ${esc(b.reading_status)}" data-rs="${esc(b.id)}" id="rs-${esc(b.id)}" aria-label="${esc(t('Reading status') + ': ' + b.title)}">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === b.reading_status ? ' selected' : ''}>${v}</option>`).join('')}</select>` : `<span class="pill ${esc(b.reading_status)}">${STATUS[b.reading_status] || ''}</span>`}</li>`;
+    ${b.is_borrowed ? `<span class="pill away">${t('On loan')}</span>` : owner() || x ? `<select class="pill ${esc(b.reading_status)}" data-rs="${esc(b.id)}" id="rs-${esc(b.id)}" aria-label="${esc(t('Reading status') + ': ' + b.title)}">${statuses().map(([k, v]) => `<option value="${k}"${k === b.reading_status ? ' selected' : ''}>${v}</option>`).join('')}</select>` : `<span class="pill ${esc(b.reading_status)}">${STATUS[b.reading_status] || ''}</span>`}</li>`;
   const order = () => { const on = view === 'shelf' ? group : sort; return (view === 'shelf' ? [['shelf_location', t('By shelf')], ['author', t('By author')], ['category', t('By category')]] : [['code', t('By number')], ['title', t('By title')], ['author', t('By author')], ['new', t('Newest first')]]).map(([k, v]) => `<option value="${k}"${k === on ? ' selected' : ''}>${v}</option>`).join(''); };
   const count = k => books.filter(b => k === 'out' ? b.is_borrowed : b.reading_status === k).length;
   // The serial number keeps the QR small and easy to scan
@@ -86,6 +102,12 @@ export function startApp(store, { baseUrl, live }) {
   const SORTS = { code: bySerial, title: byText('title'), author: byText('author'), new: (a, b) => -bySerial(a, b) };
   const found = () => books.filter(b => (!cat || b.category === cat) && (!status || (status === 'out' ? b.is_borrowed : b.reading_status === status)) &&
     (!q || [b.title, b.author, b.isbn, b.publisher, b.category, b.book_code, b.shelf_location].some(v => same(v).includes(same(q))))).sort(view === 'shelf' ? bySerial : SORTS[sort]);
+
+  const shared = { store, live, root, dlg, t, num, esc, day, today, iso, same, key, loc, icon, coverHtml, kindBook, stack, volume, shelfName, bySerial, uniq, toast, problem, openDlg, langBtn, statuses, owner, mark: k => mark(k),
+    get books() { return books; }, get x() { return x; }, own: m => own(m), tabs: () => tabs(), draw: () => draw(), showBook: (id, stay) => showBook(id, stay), reload: async () => { await load(); draw(); },
+    put: b => { books = books.map(z => z.id === b.id ? b : z); }, putMany: l => { const m = new Map(l.map(b => [b.id, b])); books = books.map(b => m.get(b.id) || b); },
+    search: text => { q = text; cat = status = ''; tab = 'books'; mark(tab); draw(); scrollTo(0, 0); } };
+  const panel = makePanel(shared), visitor = makeVisitor(shared);
 
   /* ---------- Pages ---------- */
   function results() {
@@ -113,31 +135,36 @@ export function startApp(store, { baseUrl, live }) {
     books: () => `<div class="find"><label class="search">${icon('find')}<input id="q" type="search" placeholder="${t('Search by title, author, shelf or number')}" aria-label="${t('Search books')}" value="${esc(q)}"></label>
       ${owner() ? `<button class="btn main" data-do="new">${t('Add book')}</button><button class="btn" data-do="bulk">${t('Add many')}</button>` : ''}</div>
       <div class="kinds" aria-label="${t('Category')}">${kinds()}</div>
-      <div class="row apart sum"><h1>${num(books.length)}${t(' books', books.length)}</h1><div class="row"><select id="status" aria-label="${t('Status')}"><option value="">${t('Any status')}</option>${[...Object.entries(STATUS), ['out', t('On loan')]].map(([k, v]) => `<option value="${k}"${k === status ? ' selected' : ''}>${v}</option>`).join('')}</select>
+      <div class="row apart sum"><h1>${num(books.length)}${t(' books', books.length)}</h1><div class="row"><select id="status" aria-label="${t('Status')}"><option value="">${t('Any status')}</option>${[...statuses(), ['out', t('On loan')]].map(([k, v]) => `<option value="${k}"${k === status ? ' selected' : ''}>${v}</option>`).join('')}</select>
       <select id="order" aria-label="${t('Arrange')}">${order()}</select><div class="view"><button data-view="shelf" aria-pressed="${view === 'shelf'}">${t('Shelf')}</button><button data-view="grid" aria-pressed="${view === 'grid'}">${t('Covers')}</button><button data-view="list" aria-pressed="${view === 'list'}">${t('List')}</button></div></div></div>
       <div id="results">${results()}</div>`,
+    ...panel.pages,
     loans: () => {
       const out = books.filter(b => b.is_borrowed).sort((a, b) => (a.due_on || '9999').localeCompare(b.due_on || '9999'));
-      return `<div class="wrap"><h1>${t('On loan: ')}${num(out.length)}${t(' books', out.length)}</h1><p class="soft" style="margin-bottom:18px">${t('To lend a book, open it and press "Lend".')}</p>${out.length ? `<ul class="list">${out.map(b => `<li class="row apart" style="padding:12px 0"><div><strong>${esc(b.title)}</strong><p class="small">${esc(b.borrowed_by || t('No name recorded'))}${b.borrowed_on ? `, <span class="soft">${since(b.borrowed_on)}</span>` : ''}</p>${b.due_on ? `<p class="small ${late(b) ? 'warn' : 'soft'}">${late(b) ? t('Overdue since ') : t('Due: ')}${day(b.due_on)}</p>` : ''}</div><button class="btn" data-back="${esc(b.id)}">${t('Returned')}</button></li>`).join('')}</ul>` : `<div class="none"><h2>${t('Every book is home')}</h2></div>`}</div>`;
+      return `<div class="wrap"><h1>${t('On loan: ')}${num(out.length)}${t(' books', out.length)}</h1><p class="soft" style="margin-bottom:18px">${t('To lend a book, open it and press "Lend".')}</p>${out.length ? `<ul class="list">${out.map(b => `<li class="row apart" style="padding:12px 0"><div><strong>${esc(b.title)}</strong><p class="small">${esc(b.borrowed_by || t('No name recorded'))}${b.borrowed_on ? `, <span class="soft">${since(b.borrowed_on)}</span>` : ''}</p>${b.due_on ? `<p class="small ${late(b) ? 'warn' : 'soft'}">${late(b) ? t('Overdue since ') : t('Due: ')}${day(b.due_on)}</p>` : ''}</div><button class="btn" data-back="${esc(b.id)}">${t('Returned')}</button></li>`).join('')}</ul>` : `<div class="none"><h2>${t('Every book is home')}</h2></div>`}${panel.history()}</div>`;
     },
     labels: () => {
       const list = [...books].sort(bySerial);
       return `<div class="wrap"><div class="noprint"><div class="row apart"><div><h1>${t('QR labels')}</h1><p class="soft">${t('Five to a row on A4. Cut them out and stick one inside each cover.')}</p></div><button class="btn main" data-do="print"><span id="lcount"></span></button></div><div class="row" style="margin-top:14px"><button class="btn" data-do="all">${t('Select all')}</button><button class="btn" data-do="nil">${t('Select none')}</button></div></div>
       <div class="tags">${list.map(b => `<label class="tag"><input type="checkbox" data-tag="${esc(b.id)}"${skip.has(b.id) ? '' : ' checked'} aria-label="${esc(b.title)}">${qrSvg(b)}<b>${esc(b.title)}</b><i>${esc([b.book_code, b.shelf_location].filter(Boolean).join(' · '))}</i></label>`).join('')}</div></div>`;
     },
-    family: () => `<div class="wrap" style="max-width:720px"><h1>${t('Family')}</h1><p class="soft" style="margin:4px 0 18px">${t('Family members can search and view books. Only you see prices, your notes and who has borrowed a book.')}</p><ul class="list" id="mlist"><li style="padding:14px 0" class="soft">${t('Loading…')}</li></ul>
-      <form id="mform" class="box"><h3 style="margin-bottom:10px">${t('New member')}</h3><div class="grid"><label><span>${t('Name')}</span><input id="mname" name="name" required></label><label><span>${t('Email')}</span><input id="mmail" name="email" type="email" required></label></div><p class="small soft" style="margin:10px 0">${t('First create their email and password in Supabase under Authentication &gt; Users &gt; Add user.')}</p><button class="btn main">${t('Add')}</button><p class="warn small" id="merr"></p></form>
-      ${live ? `<div class="box"><h3>${t('Backup')}</h3><p class="small soft" style="margin:4px 0 10px">${t('Download the full list as a CSV file that opens in Excel.')}</p><button class="btn" data-do="csv">${t('Download list')}</button></div>` : ''}</div>`
+    family: () => `<div class="wrap" style="max-width:720px"><h1>${t('Users')}</h1><p class="soft" style="margin:4px 0 18px">${t('Family members can search and view books. Only you see prices, your notes and who has borrowed a book.')}</p><ul class="list" id="mlist"><li style="padding:14px 0" class="soft">${t('Loading…')}</li></ul>
+      <form id="mform" class="box"><h3 style="margin-bottom:10px">${t('New member')}</h3><div class="grid"><label><span>${t('Name')}</span><input id="mname" name="name" required></label><label><span>${t('Email')}</span><input id="mmail" name="email" type="email" required></label></div><p class="small soft" style="margin:10px 0">${t('First create their email and password in Supabase under Authentication &gt; Users &gt; Add user.')}</p><button class="btn main">${t('Add')}</button><p class="warn small" id="merr"></p></form></div>`
   };
 
+  const first = () => owner() ? 'home' : 'books';
+  // On a phone only the main ones stay in the bar; the rest are under Menu
+  const tabs = () => (owner() ? [['home', t('Overview'), 1], ['books', t('Books'), 1], ['authors', t('Authors')], ['cats', t('Categories and publishers')], ['shelves', t('Copies and shelves')], ['labels', t('QR labels')], ['files', t('Digital files')], ['reading', t('Reading|2'), 1], ['notes', t('Notes and reviews')], ['loans', t('Loans'), 1], ['reports', t('Reports')], ['family', t('Users')], ['settings', t('Settings and backup')], ['menu', t('Menu'), 2]]
+    : x ? [['books', t('Books'), 1], ['reading', t('Reading|2'), 1]] : []).map(([id, label, bar]) => ({ id, label, bar }));
   function draw() {
-    if (!owner()) tab = 'books';
-    const tabs = [['books', t('Books')], ['loans', t('Loans')], ['labels', t('QR labels')], ['family', t('Family')]];
+    visiting = false; title();
+    if (!tabs().some(k => k.id === tab)) tab = first();
     const out = books.filter(b => b.is_borrowed).sort((a, b) => (a.due_on || '9999').localeCompare(b.due_on || '9999'));
-    const panel = owner() && tab === 'books' && out.length ? `<aside class="panel"><h2>${t('Out on loan')}</h2>${out.map(b => `<div class="lent"><button class="mini" data-book="${esc(b.id)}" aria-label="${esc(b.title)}">${coverHtml(b)}</button><div><strong>${esc(b.title)}</strong><p>${esc(b.borrowed_by || t('No name recorded'))}</p>${b.due_on ? `<p class="${late(b) ? 'warn' : 'soft'}">${late(b) ? t('Overdue since ') : t('Due: ')}${day(b.due_on)}</p>` : ''}<button class="btn" data-back="${esc(b.id)}">${t('Returned')}</button></div></div>`).join('')}</aside>` : '';
-    root.innerHTML = `<div class="app${panel ? ' three' : ''}"><header class="side"><b class="logo">${t('My Library')}</b>${owner() ? `<nav aria-label="${t('Menu')}">${tabs.map(([k, t]) => `<button data-tab="${k}"${k === tab ? ' aria-current="page"' : ''}><span class="dot">${icon(k)}</span>${t}</button>`).join('')}</nav>` : ''}<div class="acts">${langBtn()}<button class="btn" data-do="logout">${t('Log out')}</button></div></header><main>${pages[tab]()}</main>${panel}</div>`;
+    const aside = owner() && tab === 'books' && out.length ? `<aside class="panel"><h2>${t('Out on loan')}</h2>${out.map(b => `<div class="lent"><button class="mini" data-book="${esc(b.id)}" aria-label="${esc(b.title)}">${coverHtml(b)}</button><div><strong>${esc(b.title)}</strong><p>${esc(b.borrowed_by || t('No name recorded'))}</p>${b.due_on ? `<p class="${late(b) ? 'warn' : 'soft'}">${late(b) ? t('Overdue since ') : t('Due: ')}${day(b.due_on)}</p>` : ''}<button class="btn" data-back="${esc(b.id)}">${t('Returned')}</button></div></div>`).join('')}</aside>` : '';
+    root.innerHTML = `<div class="app${owner() ? ' wide' : ''}${aside ? ' three' : ''}"><header class="side"><b class="logo">${t('My Library')}</b>${tabs().length ? `<nav style="--n:${tabs().filter(k => k.bar).length}" aria-label="${t('Menu')}">${tabs().map(k => `<button data-tab="${k.id}" class="${k.bar === 2 ? 'only' : k.bar ? '' : 'rest'}"${k.id === tab || (k.id === 'menu' && !tabs().find(z => z.id === tab)?.bar) ? ' aria-current="page"' : ''}><span class="dot">${icon(k.id)}</span><span>${k.label}</span></button>`).join('')}</nav>` : ''}<div class="acts">${langBtn()}${owner() ? `<button class="btn rest" data-do="visit">${t('View public site')}</button>` : ''}<button class="btn" data-do="logout">${t('Log out')}</button></div></header><main>${pages[tab]()}</main>${aside}</div>`;
     if (tab === 'labels') countTags();
     if (tab === 'family') drawMembers();
+    panel.after(tab);
   }
   function countTags() { const n = books.filter(b => !skip.has(b.id)).length; $('#lcount').textContent = `${num(n)}${t(' labels to print', n)}`; $('[data-do=print]').disabled = !n; }
   async function drawMembers() {
@@ -148,16 +175,19 @@ export function startApp(store, { baseUrl, live }) {
   }
 
   /* ---------- One book ---------- */
-  function showBook(id) {
+  function showBook(id, stay) {
     const b = books.find(x => x.id === id);
     if (!b) return toast(t('That book could not be found.'));
-    const rows = [[t('Author'), b.author], [t('Location'), b.is_borrowed ? t('On loan|2') : b.shelf_location ? shelfName(b.shelf_location) : NOSHELF], [t('Category'), b.category], [t('Status'), STATUS[b.reading_status]], [t('Publisher'), b.publisher], [t('Year'), b.publication_year && Number(b.publication_year).toLocaleString(loc(), { useGrouping: false })], [t('Language'), b.language], ['ISBN', b.isbn], [t('Number'), b.book_code],
+    const rows = [[t('Author'), b.author], [t('Location'), b.is_borrowed ? t('On loan|2') : b.shelf_location ? shelfName(b.shelf_location) : NOSHELF], [t('Category'), b.category], [t('Status'), x ? '' : STATUS[b.reading_status]], [t('Publisher'), b.publisher], [t('Year'), b.publication_year && Number(b.publication_year).toLocaleString(loc(), { useGrouping: false })], [t('Language'), b.language && t(b.language)], [t('Pages'), b.total_pages && num(b.total_pages)], [t('Condition'), b.condition && t(b.condition)], ['ISBN', b.isbn], [t('Number'), b.book_code],
       ...(owner() ? [[t('Bought'), day(b.purchase_date)], [t('Price'), b.purchase_price != null && b.purchase_price !== '' ? num(b.purchase_price) + t(' BDT') : ''], [t('Notes'), b.notes]] : [])].filter(r => r[1]);
-    openDlg(b.title, `<div class="book"><div>${coverHtml(b)}</div><div><dl style="margin-top:0">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div><div class="rest" style="grid-column:1/-1">
+    const at = stay ? dlg.scrollTop : 0;
+    openDlg(b.title, `<div class="book"><div>${coverHtml(b)}</div><div><dl style="margin-top:0">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div><div class="rest" style="grid-column:1/-1">${b.description ? `<p style="white-space:pre-line;margin-bottom:14px">${esc(b.description)}</p>` : ''}
       ${!owner() ? '' : b.is_borrowed ? `<div class="box row apart" style="margin-top:0"><div><strong>${esc(b.borrowed_by || t('Someone'))}${t(' has this book')}</strong><p class="small ${late(b) ? 'warn' : 'soft'}">${[b.borrowed_on && since(b.borrowed_on), b.due_on && t('due ') + day(b.due_on)].filter(Boolean).join(', ')}</p></div><button class="btn main" data-back="${esc(b.id)}">${t('Returned')}</button></div>`
         : `<details class="box" style="margin-top:0;padding-block:6px"><summary>${t('Lend')}</summary><form id="lend" data-id="${esc(b.id)}" class="grid" style="padding-bottom:10px"><label class="all"><span>${t('Lent to')}</span><input id="lwho" name="who" required></label><label><span>${t('Lent on')}</span><input id="lon" name="on" type="date" value="${today()}" required></label><label><span>${t('Due back (optional)')}</span><input id="ldue" name="due" type="date"></label><button class="btn main all">${t('Save loan')}</button></form></details>`}
+      ${panel.extra(b)}
       <div class="box row" style="flex-wrap:nowrap"><div class="qr">${qrSvg(b)}</div><p class="small">${t('Scan with a phone camera to open this book. You need to be logged in.')}</p></div>
       ${owner() ? `<div class="row" style="margin-top:16px"><button class="btn main" data-edit="${esc(b.id)}">${t('Edit')}</button><button class="btn bad" data-del="${esc(b.id)}">${t('Delete')}</button></div>` : ''}</div></div>`);
+    dlg.scrollTop = at;
   }
 
   /* ---------- Add and edit ---------- */
@@ -180,8 +210,8 @@ export function startApp(store, { baseUrl, live }) {
       <div id="finder" hidden><div class="row" style="flex-wrap:nowrap"><input id="f_find" type="search" aria-label="${t('Find real cover')}" placeholder="Aranyak Bibhutibhushan"><button type="button" class="btn" data-do="findCovers">${t('Find')}</button></div><p class="small soft" id="findmsg" role="status">${t('Write a Bangla name in English letters, such as Aranyak.')}</p><div id="finds"></div></div></div>
       ${b.id ? '' : `<div class="box" style="margin:0 0 16px"><label><span>${t('Have an ISBN? Enter it first and we may find the title')}</span></label><div class="row" style="flex-wrap:nowrap"><input id="f_isbn" name="isbn" inputmode="numeric" aria-label="ISBN" value="${esc(b.isbn)}">${camera ? `<button type="button" class="btn" data-do="scan">${t('Scan')}</button>` : ''}<button type="button" class="btn" data-do="lookup">${t('Find')}</button></div><div id="cam"></div><p class="small soft" id="isbnmsg" role="status">${t('Bangla books are often not listed. If so, fill in the details below.')}</p></div>`}
       <div class="grid"><label class="all"><span>${t('Title')}</span><input id="f_title" name="title" required value="${esc(b.title)}"></label>${f('author', t('Author'), 'list="l_author"')}${f('category', t('Category'), 'list="l_category"')}${f('shelf_location', t('Shelf|2'), `list="l_shelf_location" placeholder="${t('e.g. Shelf 1')}"`)}
-      <label><span>${t('Reading status')}</span><select id="f_reading_status" name="reading_status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === (b.reading_status || 'Unread') ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>
-      <details${b.id ? ' open' : ''}><summary>${t('More details')}</summary><div class="grid">${b.id ? f('isbn', 'ISBN', 'inputmode="numeric"') : ''}${f('publisher', t('Publisher'), 'list="l_publisher"')}${f('publication_year', t('Year'), 'type="number" min="1000" max="2100"')}${f('language', t('Language'), 'list="l_language"')}${f('purchase_date', t('Date bought'), 'type="date"')}${f('purchase_price', t('Price (BDT)'), 'type="number" min="0" step="any"')}<label class="all"><span>${t('Notes')}</span><textarea id="f_notes" name="notes" rows="3">${esc(b.notes)}</textarea></label></div></details>
+      <label><span>${t('Reading status')}</span><select id="f_reading_status" name="reading_status">${statuses().map(([k, v]) => `<option value="${k}"${k === (b.reading_status || 'Unread') ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>
+      <details${b.id ? ' open' : ''}><summary>${t('More details')}</summary><div class="grid">${b.id ? f('isbn', 'ISBN', 'inputmode="numeric"') : ''}${f('publisher', t('Publisher'), 'list="l_publisher"')}${f('publication_year', t('Year'), 'type="number" min="1000" max="2100"')}${f('language', t('Language'), 'list="l_language"')}${f('purchase_date', t('Date bought'), 'type="date"')}${f('purchase_price', t('Price (BDT)'), 'type="number" min="0" step="any"')}${x ? `${f('total_pages', t('Pages'), 'type="number" min="1"')}<label><span>${t('Condition')}</span><select id="f_condition" name="condition"><option value=""></option>${['Good', 'Worn', 'Damaged', 'Lost'].map(k => `<option value="${k}"${k === b.condition ? ' selected' : ''}>${t(k)}</option>`).join('')}</select></label><label class="all"><span>${t('About this book')}</span><textarea id="f_description" name="description" rows="3">${esc(b.description)}</textarea></label>` : ''}<label class="all"><span>${t('Notes')}</span><textarea id="f_notes" name="notes" rows="3">${esc(b.notes)}</textarea></label></div></details>
       ${['author', 'category', 'shelf_location', 'publisher', 'language'].map(k => `<datalist id="l_${k}">${uniq(k).map(v => `<option value="${esc(v)}">`).join('')}</datalist>`).join('')}
       <p class="warn small" id="ferr" role="alert"></p><div class="row" style="margin-top:14px"><button class="btn main" value="done">${t('Save')}</button>${b.id ? '' : `<button class="btn" value="next">${t('Save and add next')}</button>`}</div></form>`);
     $(b.id || !camera ? '#f_title' : '#f_isbn').focus({ preventScroll: true });
@@ -200,7 +230,7 @@ export function startApp(store, { baseUrl, live }) {
     if (d.isbn) d.isbn = d.isbn.replace(/[\s-]/g, '');
     if (!d.title) return $('#ferr').textContent = t('Enter a title.');
     if (!id && twice !== key(d) && books.some(b => key(b) === key(d))) { twice = key(d); return $('#ferr').textContent = t('You already have this book. If it is another copy, press Save again.'); }
-    for (const k of ['publication_year', 'purchase_price']) if (d[k] != null) d[k] = Number(d[k]);
+    for (const k of ['publication_year', 'purchase_price', 'total_pages']) if (d[k] != null) d[k] = Number(d[k]);
     const btns = el.querySelectorAll('button'); btns.forEach(b => b.disabled = true);
     try {
       let saved = await store.save(id ? { id, ...d } : d), coverFail = false;
@@ -296,15 +326,25 @@ export function startApp(store, { baseUrl, live }) {
   /* ---------- Clicks and forms ---------- */
   async function quickStatus(el) {
     const id = el.dataset.rs, old = books.find(b => b.id === id).reading_status; el.disabled = true;
-    try { const s = await store.save({ id, reading_status: el.value }); books = books.map(b => b.id === id ? s : b); el.className = 'pill ' + el.value; }
+    try { await panel.saveReading(books.find(b => b.id === id), { reading_status: el.value }); if (dlg.open) { draw(); showBook(id, true); } else el.className = 'pill ' + el.value; }
     catch (x) { el.value = old; toast(problem(x)); }
     el.disabled = false;
   }
+  // The database writes the loan history, so read it again after a loan or a return
+  const loans = async () => { if (x?.loans) try { x.loans = await store.loans(); } catch {} };
+  function look() {
+    const th = window.libraryTheme, dark = document.documentElement.dataset.mode;
+    const modes = { auto: t('Same as device'), light: t('Light'), dark: t('Dark') }, names = { paper: t('Paper'), forest: t('Forest'), ocean: t('Ocean'), rose: t('Rose'), violet: t('Violet'), slate: t('Slate') };
+    openDlg(t('Appearance'), `<div class="view full" role="group" aria-label="${t('Light or dark')}">${th.modes.map(m => `<button data-mode-set="${m}" aria-pressed="${m === th.mode}">${modes[m]}</button>`).join('')}</div><h3>${t('Colour')}</h3><div class="swatches">${th.colors.map(k => `<button data-color-set="${k}" aria-pressed="${k === th.color}"><span class="sw" data-mode="${dark}" data-color="${k}"><i></i><i></i><i></i></span>${names[k]}</button>`).join('')}</div><p class="small soft" style="margin-top:16px">${t('Saved on this device only. Everyone can choose their own.')}</p>`);
+  }
   const acts = {
+    look,
     close: () => dlg.close(), new: () => form({ language: 'Bangla' }), bulk, scan, lookup, finder, findCovers, csv,
-    lang: () => { lang = lang === 'en' ? 'bn' : 'en'; try { localStorage.libraryLang = lang; } catch {} words(); title(); me?.role ? draw() : boot(); },
+    lang: () => { lang = lang === 'en' ? 'bn' : 'en'; try { localStorage.libraryLang = lang; } catch {} words(); title(); visiting ? visitor.draw() : me?.role ? draw() : boot(); },
     clear: () => { q = cat = status = ''; draw(); },
-    logout: async () => { await store.logout(); me = null; books = []; q = cat = status = ''; loginPage(); },
+    logout: async () => { await store.logout(); me = null; books = []; x = null; q = cat = status = ''; tab = 'home'; await boot(); },
+    login: () => { visiting = false; mark('login'); loginPage(true); }, home: boot, leave: () => draw(),
+    visit: async () => { const s = x && await store.publicSite(); if (!s?.is_open) return toast(t('The public site is off. Turn it on in Settings.')); if (dlg.open) dlg.close(); visiting = true; mark('p-home'); visitor.open(s, true); },
     print: () => live ? print() : toast(t('Printing is off in the demo. It works on the real site.')),
     snap: () => choosePhoto(true), gallery: () => choosePhoto(false),
     unphoto: () => { $('#f_cover').value = ''; $('#bform').dataset.nophoto = 1; delete $('#bform').dataset.found; drawPhoto(); },
@@ -314,8 +354,10 @@ export function startApp(store, { baseUrl, live }) {
   document.addEventListener('click', async e => {
     const el = e.target.closest('button'); if (!el) return;
     const d = el.dataset;
-    if (d.do) return acts[d.do]();
-    if (d.tab) { tab = d.tab; draw(); return scrollTo(0, 0); }
+    if (d.modeSet || d.colorSet) { window.libraryTheme.set({ mode: d.modeSet, color: d.colorSet }); look(); return $(d.modeSet ? `[data-mode-set=${d.modeSet}]` : `[data-color-set=${d.colorSet}]`).focus(); }
+    if (visitor.click(d)) return;
+    try { if (await panel.click(el, d)) return; if (d.do) return await acts[d.do](); } catch (z) { return toast(problem(z)); }
+    if (d.tab) { tab = d.tab; mark(tab); draw(); return scrollTo(0, 0); }
     if (d.view) { view = d.view; try { localStorage.libraryView = view; } catch {} document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === view)); $('#order').innerHTML = order(); return drawResults(); }
     if ('cat' in d) { cat = d.cat; document.querySelectorAll('[data-cat]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cat === cat)); return drawResults(); }
     if (d.st) { status = d.st; $('#status').value = status; drawResults(); return $('.sum').scrollIntoView({ block: 'start' }); }
@@ -332,12 +374,13 @@ export function startApp(store, { baseUrl, live }) {
     }
     if (d.back) {
       el.disabled = true;
-      try { const s = await store.save({ id: d.back, is_borrowed: false, borrowed_by: null, borrowed_on: null, due_on: null }); books = books.map(b => b.id === s.id ? s : b); draw(); if (dlg.open) showBook(s.id); toast(t('Marked as returned.')); }
+      try { const s = await store.save({ id: d.back, is_borrowed: false, borrowed_by: null, borrowed_on: null, due_on: null }); await loans(); books = books.map(b => b.id === s.id ? s : b); draw(); if (dlg.open) showBook(s.id); toast(t('Marked as returned.')); }
       catch (x) { el.disabled = false; toast(problem(x)); }
     }
   });
   document.addEventListener('input', e => {
     const t = e.target;
+    panel.change(t); visitor.input(t);
     if (t.id === 'q') { q = t.value; drawResults(); }
     if (t.id === 'order') { view === 'shelf' ? group = t.value : sort = t.value; try { localStorage.libraryOrder = JSON.stringify({ group, sort }); } catch {} drawResults(); }
     if (t.dataset.rs) quickStatus(t);
@@ -353,10 +396,11 @@ export function startApp(store, { baseUrl, live }) {
     if (el.id === 'bform') return saveForm(el, btn?.value === 'next');
     if (btn) btn.disabled = true;
     try {
+      if (await panel.submit(el, d)) { if (btn?.isConnected) btn.disabled = false; return; }
       if (el.id === 'login') { await store.login(d.email.trim(), d.password); return await boot(); }
       if (el.id === 'lend') {
         if (d.due && d.due < d.on) throw new Error(t('The due date can’t be before the loan date.'));
-        const s = await store.save({ id: el.dataset.id, is_borrowed: true, borrowed_by: d.who.trim(), borrowed_on: d.on, due_on: d.due || null });
+        const s = await store.save({ id: el.dataset.id, is_borrowed: true, borrowed_by: d.who.trim(), borrowed_on: d.on, due_on: d.due || null }); await loans();
         books = books.map(b => b.id === s.id ? s : b); draw(); showBook(s.id); toast(t('Loan saved.'));
       }
       if (el.id === 'mform') { $('#merr').textContent = ''; await store.addMember(d.email, d.name.trim()); el.reset(); drawMembers(); toast(t('Member added.')); }
@@ -369,19 +413,31 @@ export function startApp(store, { baseUrl, live }) {
   });
 
   /* ---------- Start ---------- */
-  function loginPage() {
-    root.innerHTML = `<form id="login" class="login"><div style="text-align:right">${langBtn()}</div>${stack()}<h1>${t('My Library')}</h1><p class="soft">${t('For family only. Log in once and this device will remember you.')}</p><label><span>${t('Email')}</span><input id="lmail" name="email" type="email" autocomplete="username" required></label><label><span>${t('Password')}</span><input id="lpass" name="password" type="password" autocomplete="current-password" required></label><button class="btn main">${t('Log in')}</button><p class="warn" role="alert"></p></form>`;
+  function loginPage(back) {
+    root.innerHTML = `<form id="login" class="login"><div class="row apart">${back ? `<button type="button" class="btn" data-do="home">${t('Back')}</button>` : '<span></span>'}${langBtn()}</div>${stack()}<h1>${t('My Library')}</h1><p class="soft">${t('For family only. Log in once and this device will remember you.')}</p><label><span>${t('Email')}</span><input id="lmail" name="email" type="email" autocomplete="username" required></label><label><span>${t('Password')}</span><input id="lpass" name="password" type="password" autocomplete="current-password" required></label><button class="btn main">${t('Log in')}</button><p class="warn" role="alert"></p></form>`;
   }
   const stop = (t, p, b) => root.innerHTML = `<div class="none" style="padding-top:22vh"><h2>${t}</h2><p class="soft">${esc(p)}</p><div class="row" style="justify-content:center">${b}${langBtn()}</div></div>`;
+  // A family member's own reading state goes over the one stored on the book
+  const own = m => ({ reading_status: m?.reading_status || 'Unread', current_page: m?.current_page ?? null, rating: m?.rating ?? null, started_on: m?.started_on || null, finished_on: m?.finished_on || null });
+  async function load() {
+    [books, x] = await Promise.all([store.list(), store.extras().catch(e => { if (/schema cache|does not exist/i.test(e.message)) return null; throw e; })]);
+    if (x && !owner()) books = books.map(b => ({ ...b, ...own(x.mine.find(m => m.book_id === b.id)) }));
+  }
   async function boot() {
     try {
-      me = await store.session();
-      if (!me) return loginPage();
+      const ask = new URLSearchParams(live ? location.search : ''), code = ask.get('b') || ask.get('id');
+      me = await store.session(); visiting = false; tab = 'home';
+      if (!me) {
+        const s = await store.publicSite().catch(e => { if (/schema cache|does not exist/i.test(e.message)) return null; throw e; });
+        if (!s?.is_open) return loginPage();
+        visiting = true; visitor.open(s, false);
+        const b = code && visitor.find(code);
+        if (b) { history.replaceState(null, '', location.pathname); visitor.show(b); } else if (code) { visiting = false; loginPage(true); }
+        return;
+      }
       if (!me.role) return stop(t('You are not a member yet'), `${me.email}${t(' is logged in. Ask the library owner to add you.')}`, `<button class="btn main" data-do="retry">${t('Check again')}</button><button class="btn" data-do="logout">${t('Log out')}</button>`);
-      books = await store.list();
-      draw();
-      const ask = new URLSearchParams(live ? location.search : ''), code = ask.get('b');
-      const id = code ? books.find(b => same(b.book_code) === same(code))?.id || code : ask.get('id');
+      await load(); draw();
+      const id = code && (books.find(b => same(b.book_code) === same(code))?.id || code);
       if (id) { history.replaceState(null, '', location.pathname); showBook(id); }
     } catch (e) { stop(t('The library could not be opened'), problem(e), `<button class="btn main" data-do="retry">${t('Try again')}</button>`); }
   }
