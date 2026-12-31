@@ -414,7 +414,7 @@ export function startApp(store, { baseUrl, live }) {
 
   /* ---------- Start ---------- */
   function loginPage(back) {
-    root.innerHTML = `<form id="login" class="login"><div class="row apart">${back ? `<button type="button" class="btn" data-do="home">${t('Back')}</button>` : '<span></span>'}${langBtn()}</div>${stack()}<h1>${t('My Library')}</h1><p class="soft">${t('For family only. Log in once and this device will remember you.')}</p><label><span>${t('Email')}</span><input id="lmail" name="email" type="email" autocomplete="username" required></label><label><span>${t('Password')}</span><input id="lpass" name="password" type="password" autocomplete="current-password" required></label><button class="btn main">${t('Log in')}</button><p class="warn" role="alert"></p></form>`;
+    root.innerHTML = `<form id="login" class="login"><div class="row apart">${back ? `<button type="button" class="btn" data-do="home">${t('Back')}</button>` : '<span></span>'}<div class="row">${langBtn()}</div></div>${stack()}<h1>${t('My Library')}</h1><p class="soft">${t('For family only. Log in once and this device will remember you.')}</p><label><span>${t('Email')}</span><input id="lmail" name="email" type="email" autocomplete="username" required></label><label><span>${t('Password')}</span><input id="lpass" name="password" type="password" autocomplete="current-password" required></label><button class="btn main">${t('Log in')}</button><p class="warn" role="alert"></p></form>`;
   }
   const stop = (t, p, b) => root.innerHTML = `<div class="none" style="padding-top:22vh"><h2>${t}</h2><p class="soft">${esc(p)}</p><div class="row" style="justify-content:center">${b}${langBtn()}</div></div>`;
   // A family member's own reading state goes over the one stored on the book
