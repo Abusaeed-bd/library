@@ -1,0 +1,15 @@
+Success
+Generating 2,048 bit RSA key pair and self-signed certificate (SHA256withRSA) with a validity of 9 days
+	for: CN=t
+Serving...
+All files should be loaded. Notifying the device.
+Performing Incremental Install
+Success
+Install command complete in 106 ms
+Starting: Intent { act=android.intent.action.VIEW dat=https://abusaeed-bd.github.io/... pkg=io.github.abusaeedbd.library }
+Status: ok
+LaunchState: COLD
+Activity: io.github.abusaeedbd.library/.MainActivity
+TotalTime: 1285
+WaitTime: 1292
+Complete

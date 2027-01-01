@@ -1,0 +1,5 @@
+--------- beginning of system
+01-01 01:19:30.495   508  2027 E TaskPersister: File error accessing recents directory (directory doesn't exist?).
+--------- beginning of main
+01-01 01:19:33.913  2199  2199 E FrameTracker: force finish cuj, time out: J<IME_INSETS_ANIMATION::0@0@io.github.abusaeedbd.library>
+01-01 01:19:39.724   508   522 E ActivityManager: Unable to freeze binder for 2199: -11
