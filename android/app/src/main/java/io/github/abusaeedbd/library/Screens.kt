@@ -83,7 +83,7 @@ private fun Root(vm: LibraryVm) {
             }
             vm.note?.let { n ->
                 LaunchedEffect(n) { delay(3800); if (vm.note == n) vm.note = null }
-                Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(start = 20.dp, end = 20.dp, bottom = 92.dp).clip(RoundedCornerShape(26.dp)).background(Tip).clickable { vm.note = null }.padding(horizontal = 22.dp, vertical = 12.dp)) { Txt(n, size = 16.sp, weight = FontWeight.SemiBold, color = OnTip) }
+                Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(start = 20.dp, end = 20.dp, bottom = 92.dp).clip(RoundedCornerShape(26.dp)).background(Tip).testTag("note").clickable { vm.note = null }.padding(horizontal = 22.dp, vertical = 12.dp)) { Txt(n, size = 16.sp, weight = FontWeight.SemiBold, color = OnTip) }
             }
         }
     }

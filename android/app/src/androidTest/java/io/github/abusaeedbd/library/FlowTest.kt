@@ -116,10 +116,14 @@ class FlowTest {
     }
     private fun wait(text: String) = ui.waitUntil(15000) { ui.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun gone(text: String) = ui.waitUntil(15000) { ui.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty() }
-    private fun tap(text: String) = ui.onAllNodes(hasText(text) and hasClickAction()).onFirst().let { try { it.performScrollTo() } catch (e: Throwable) { }; it.performClick() }
+    /** A message at the bottom can lie over the thing to tap, so it is dismissed first. */
+    private fun hush() { try { ui.onNodeWithTag("note").performClick(); ui.waitForIdle() } catch (e: AssertionError) { } }
+    private fun tap(text: String) { hush(); tapOnly(text) }
+    private fun tapOnly(text: String) = ui.onAllNodes(hasText(text) and hasClickAction()).onFirst().let { try { it.performScrollTo() } catch (e: Throwable) { }; it.performClick() }
     private fun type(label: String, text: String) = ui.onNode(hasContentDescription(label) and hasSetTextAction()).let { try { it.performScrollTo() } catch (e: Throwable) { }; it.performTextReplacement(text) }
     private fun tab(t: String) = ui.onNodeWithTag("tab_$t").performClick()
-    private fun desc(label: String) = ui.onNodeWithContentDescription(label).let { try { it.performScrollTo() } catch (e: Throwable) { }; it.performClick() }
+    private fun desc(label: String) { hush(); descOnly(label) }
+    private fun descOnly(label: String) = ui.onNodeWithContentDescription(label).let { try { it.performScrollTo() } catch (e: Throwable) { }; it.performClick() }
     private fun books(n: String = "7 books") { ui.waitUntil(15000) { ui.onAllNodesWithTag("tab_books").fetchSemanticsNodes().isNotEmpty() }; tab("books"); wait(n) }
     private fun open(link: String? = null) = ActivityScenario.launch<MainActivity>(Intent(ctx, MainActivity::class.java).apply { if (link != null) { action = Intent.ACTION_VIEW; data = Uri.parse(link) } })
 
@@ -183,7 +187,7 @@ class FlowTest {
             wait("1 of 3 found"); wait("On the wrong shelf"); shot("11_check"); tap("Set to this shelf"); wait("2 of 4 found"); assertEquals("Shelf 1", Fake.rows["id-4"]!!.getString("shelf_location"))
             ui.onNodeWithContentDescription("Back").performClick(); tap("Do I own this?"); type("Or type a title or ISBN", "9780062316097"); tap("Search"); wait("You already own this."); shot("12_own")
             type("Or type a title or ISBN", "9780735211292"); tap("Search"); wait("You do not have this one."); wait("Atomic Habits")
-            ui.onNodeWithContentDescription("Back").performClick(); tap("Reports"); wait("By category"); shot("13_reports")
+            ui.onNodeWithContentDescription("Back").performClick(); tap("Reports"); wait("By category"); shot("13_reports"); ui.onNodeWithText("By category").performScrollTo(); shot("13b_reports")
             ui.onNodeWithContentDescription("Back").performClick(); tap("Users"); type("Name", "Sis"); type("Email", "nobody@x.com"); tap("Add"); wait("No account has this email"); type("Email", "sis@x.com"); tap("Add"); wait("Sis"); shot("14_family")
         }
     }
@@ -201,8 +205,8 @@ class FlowTest {
 
     @Test fun j_reading_notes_names() {
         open().use {
-            wait("Overview"); tab("reading"); wait("Diary"); shot("20_reading"); tap("Log reading"); wait("From page"); type("To page", "999"); tap("Save"); wait("This book has"); type("To page", "100"); type("Minutes", "25"); shot("21_log"); tap("Save"); gone("From page")
-            val s = Fake.tables["reading_sessions"]!!.first(); assertEquals(100, s.getInt("to_page")); ui.waitUntil(5000) { Fake.rows[s.getString("book_id")]!!.getInt("current_page") >= 100 }
+            wait("Overview"); tab("reading"); wait("Diary"); shot("20_reading"); tap("Log reading"); wait("From page"); type("To page", "999"); tap("Save"); wait("This book has"); type("To page", "310"); type("Minutes", "25"); shot("21_log"); tap("Save"); gone("From page")
+            val s = Fake.tables["reading_sessions"]!!.first(); assertEquals(310, s.getInt("to_page")); ui.waitUntil(5000) { Fake.rows[s.getString("book_id")]!!.getInt("current_page") == 310 }
             type("Books this year", "30"); tap("Set"); wait("of 30")
             books(); type("Search by title, author, shelf or number", "Sapiens"); wait("1 book"); ui.onAllNodes(hasContentDescription("Sapiens", substring = true) and hasClickAction()).onFirst().performClick(); wait("My reading")
             desc("Rating 4"); ui.waitUntil(5000) { Fake.rows["id-6"]!!.optInt("rating") == 4 }; tap("Write a note"); type("Write a note, a favourite line or a review", "A thought"); type("Page", "12"); tap("Save"); wait("A thought"); tap("Private"); ui.waitUntil(5000) { Fake.tables["library_notes"]!![0].getBoolean("is_public") }; shot("22_book_notes")
