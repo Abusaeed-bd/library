@@ -306,7 +306,7 @@ export function startApp(store, { baseUrl, live }) {
     const cells = lines.map(l => (tabbed ? l.split('\t') : [...l.matchAll(/(?:^|,)(?:\s*"((?:[^"]|"")*)"\s*|([^,]*))/g)].map(m => m[1] !== undefined ? m[1].replace(/""/g, '"') : m[2])).map(c => c.trim().replace(/^"(.*)"$/, '$1').trim()));
     let order = COLS.map(c => c[0]);
     const head = cells[0].map(c => COLS.find(x => [x[0], ...HEADS[x[0]], ...BN_HEADS[x[0]]].some(h => same(h) === same(c)))?.[0]);
-    if (head.includes('title')) { order = head; cells.shift(); }
+    if (head.includes('title') || head.includes('book_code')) { order = head; cells.shift(); }
     // Same title and author, but a different ISBN means another edition, so that is a new book
     const core = b => { const d = String(b.isbn || '').replace(/[\s-]/g, ''); return d.length === 13 ? d.slice(3, 12) : d.slice(0, 9); };
     const sameBook = (a, b) => key(a) === key(b) && !(core(a) && core(b) && core(a) !== core(b));
