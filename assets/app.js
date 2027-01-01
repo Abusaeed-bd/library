@@ -293,8 +293,12 @@ export function startApp(store, { baseUrl, live }) {
   }
 
   /* ---------- Add many ---------- */
-  const COLS = [['title', 'Name'], ['author', 'Author'], ['category', 'Category'], ['shelf_location', 'Shelf'], ['publisher', 'Publisher']];
-  const HEADS = { title: ['title', 'book', 'book name', 'name'], author: ['author', 'writer'], category: ['category', 'genre'], shelf_location: ['shelf', 'location'], publisher: ['publisher'] };
+  const COLS = [['title', 'Name'], ['author', 'Author'], ['category', 'Category'], ['shelf_location', 'Shelf'], ['publisher', 'Publisher'], ['purchase_date', 'Date bought'], ['purchase_price', 'Price']];
+  const HEADS = { title: ['title', 'book', 'book name', 'name'], author: ['author', 'writer'], category: ['category', 'genre'], shelf_location: ['shelf', 'location'], publisher: ['publisher'], purchase_date: ['date bought', 'purchase date'], purchase_price: ['price'] };
+  // Accepts 2026-01-15, 15/01/2026 and Bangla digits
+  const plainDigits = v => String(v || '').replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
+  const readDate = v => { const m = plainDigits(v).match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/), n = plainDigits(v).match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/), d = m ? [m[1], m[2], m[3]] : n ? [n[3], n[2], n[1]] : null; if (!d) return null; const x = d.map((p, i) => p.padStart(i ? 2 : 4, '0')).join('-'), at = new Date(x + 'T00:00:00Z'); return !isNaN(at) && at.toISOString().startsWith(x) ? x : null; };
+  const readPrice = v => { const x = plainDigits(v).replace(/[^\d.]/g, ''); return x && isFinite(x) ? Number(x) : null; };
   function parse(text) {
     const lines = text.replace(/\r/g, '').split('\n').filter(l => l.trim());
     if (!lines.length) return [];
@@ -304,15 +308,15 @@ export function startApp(store, { baseUrl, live }) {
     const head = cells[0].map(c => COLS.find(x => [...HEADS[x[0]], ...BN_HEADS[x[0]]].some(h => same(h) === same(c)))?.[0]);
     if (head.includes('title')) { order = head; cells.shift(); }
     const seen = new Set(books.map(key));
-    return cells.map(c => { const r = {}; order.forEach((k, i) => { if (k) r[k] = c[i] || null; }); r.dup = !r.title || seen.has(key(r)); seen.add(key(r)); return r; });
+    return cells.map(c => { const r = {}; order.forEach((k, i) => { if (k) r[k] = c[i] || null; }); r.purchase_date = readDate(r.purchase_date); r.purchase_price = readPrice(r.purchase_price); r.dup = !r.title || seen.has(key(r)); seen.add(key(r)); return r; });
   }
   function bulk() {
     openDlg(t('Add many'), `<p>${t('Copy cells from Excel and paste them here, or type one book per line. Column order: title, author, category, shelf, publisher. A title alone is enough.')}</p><form id="bulkform" style="margin-top:12px"><textarea id="paste" rows="7" aria-label="${t('Book list')}" placeholder="${t('The Old Man and the Sea, Ernest Hemingway, Novel, Shelf 2')}"></textarea><div id="peek" style="margin-block:12px"></div><p class="warn small" id="ferr" role="alert"></p><button class="btn main" id="bulkgo" disabled>${t('Add book')}</button></form>`);
   }
   function peek() {
-    const rows = parse($('#paste').value), good = rows.filter(r => !r.dup), dup = rows.length - good.length;
+    const rows = parse($('#paste').value), good = rows.filter(r => !r.dup), dup = rows.length - good.length, cols = COLS.filter((c, i) => i < 5 || rows.some(r => r[c[0]]));
     $('#bulkgo').disabled = !good.length; $('#bulkgo').textContent = good.length ? `${num(good.length)}${t(' books: add now', good.length)}` : t('Add book');
-    $('#peek').innerHTML = rows.length ? `${dup ? `<p class="small soft">${num(dup)}${t(' skipped: already in the library or no title.', dup)}</p>` : ''}<div class="scroll"><table><thead><tr>${COLS.map(c => `<th>${t(c[1])}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, 200).map(r => `<tr${r.dup ? ' class="dup"' : ''}>${COLS.map(c => `<td>${esc(r[c[0]])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
+    $('#peek').innerHTML = rows.length ? `${dup ? `<p class="small soft">${num(dup)}${t(' skipped: already in the library or no title.', dup)}</p>` : ''}<div class="scroll"><table><thead><tr>${cols.map(c => `<th>${t(c[1])}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, 200).map(r => `<tr${r.dup ? ' class="dup"' : ''}>${cols.map(c => `<td>${esc(r[c[0]])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
   }
 
   function csv() {
@@ -405,7 +409,7 @@ export function startApp(store, { baseUrl, live }) {
       }
       if (el.id === 'mform') { $('#merr').textContent = ''; await store.addMember(d.email, d.name.trim()); el.reset(); drawMembers(); toast(t('Member added.')); }
       if (el.id === 'bulkform') {
-        const rows = parse($('#paste').value).filter(r => !r.dup).map(({ dup, ...r }) => ({ title: r.title, author: r.author ?? null, category: r.category ?? null, shelf_location: r.shelf_location ?? null, publisher: r.publisher ?? null, language: /[\u0980-\u09ff]/.test(r.title) ? 'Bangla' : null, reading_status: 'Unread' }));
+        const rows = parse($('#paste').value).filter(r => !r.dup).map(({ dup, ...r }) => ({ title: r.title, author: r.author ?? null, category: r.category ?? null, shelf_location: r.shelf_location ?? null, publisher: r.publisher ?? null, purchase_date: r.purchase_date, purchase_price: r.purchase_price, language: /[\u0980-\u09ff]/.test(r.title) ? 'Bangla' : null, reading_status: 'Unread' }));
         const s = await store.saveMany(rows); books = [...s, ...books]; dlg.close(); draw(); toast(`${num(s.length)}${t(' books added.', s.length)}`);
       }
     } catch (x) { const t = problem(x), at = el.querySelector('.warn'); at && el.id !== 'lend' ? at.textContent = t : toast(t); }

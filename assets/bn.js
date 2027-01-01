@@ -359,7 +359,9 @@ export const BN_HEADS = {
   author: ['লেখক', 'লেখকের নাম'],
   category: ['ক্যাটাগরি', 'ধরন', 'বিষয়', 'বিষয়'],
   shelf_location: ['তাক', 'কোন তাকে'],
-  publisher: ['প্রকাশনী', 'প্রকাশক']
+  publisher: ['প্রকাশনী', 'প্রকাশক'],
+  purchase_date: ['কেনার তারিখ', 'তারিখ'],
+  purchase_price: ['দাম', 'মূল্য', 'দাম (টাকা)']
 };
 
 // Bangla category words, used to choose the picture on a cover
