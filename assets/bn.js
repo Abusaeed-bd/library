@@ -294,7 +294,9 @@ export const BN = {
   ' books: add now': 'টি বই যোগ করুন',
   ' already in the library: only their empty boxes will be filled.': 'টি আগে থেকেই আছে, শুধু ফাঁকা ঘরগুলো ভরবে।',
   'Fill the empty boxes': 'ফাঁকা ঘর ভরুন',
-  ' books filled in.': 'টি বইয়ের ফাঁকা ঘর ভরেছে।',
+  ' books corrected or filled in.': 'টি বইয়ের তথ্য বসেছে।',
+  ' will be corrected. The old words are crossed out.': 'টি বইয়ের তথ্য বদলাবে। আগের লেখা কাটা দাগে দেখানো।',
+  'Save the corrections': 'সংশোধন সেভ করুন',
   ' skipped: already in the library or no title.': 'টি আগে থেকেই আছে বা নাম নেই, বাদ যাবে।',
   'Printing is off in the demo. It works on the real site.': 'ডেমোতে প্রিন্ট বন্ধ। আসল সাইটে এখান থেকেই প্রিন্ট হবে।',
   'Really delete? This can’t be undone': 'সত্যিই মুছবেন? আর ফেরানো যাবে না',
@@ -351,7 +353,7 @@ export const ONE = {
   ' labels to print': ' label to print',
   ' books: add now': ' book: add now',
   ' books added.': ' book added.',
-  ' books filled in.': ' book filled in.',
+  ' books corrected or filled in.': ' book corrected or filled in.',
   ' already in the library: only their empty boxes will be filled.': ' already in the library: only its empty boxes will be filled.',
   ' public books': ' public book',
   ' books came back.': ' book came back.',
@@ -369,7 +371,8 @@ export const BN_HEADS = {
   purchase_price: ['দাম', 'মূল্য', 'দাম (টাকা)'],
   isbn: ['আইএসবিএন'],
   publication_year: ['সাল', 'প্রকাশের সাল'],
-  total_pages: ['পৃষ্ঠা', 'পৃষ্ঠা সংখ্যা']
+  total_pages: ['পৃষ্ঠা', 'পৃষ্ঠা সংখ্যা'],
+  book_code: ['নম্বর', 'বইয়ের নম্বর']
 };
 
 // Bangla category words, used to choose the picture on a cover

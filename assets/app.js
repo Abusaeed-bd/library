@@ -224,7 +224,7 @@ export function startApp(store, { baseUrl, live }) {
   let twice = '';
   async function saveForm(el, next) {
     const d = Object.fromEntries(new FormData(el)), file = d.cover, id = el.dataset.id; delete d.cover;
-    for (const k in d) d[k] = d[k].trim() || null;
+    for (const k in d) d[k] = d[k].normalize?.('NFC').trim() || null;
     if (!file?.size && el.dataset.found) d.cover_url = el.dataset.found;
     else if (!file?.size && el.dataset.nophoto) d.cover_url = null;
     if (d.isbn) d.isbn = d.isbn.replace(/[\s-]/g, '');
@@ -293,8 +293,8 @@ export function startApp(store, { baseUrl, live }) {
   }
 
   /* ---------- Add many ---------- */
-  const COLS = [['title', 'Name'], ['author', 'Author'], ['category', 'Category'], ['shelf_location', 'Shelf'], ['publisher', 'Publisher'], ['purchase_date', 'Date bought'], ['purchase_price', 'Price'], ['isbn', 'ISBN'], ['publication_year', 'Year'], ['total_pages', 'Pages']];
-  const HEADS = { title: ['title', 'book', 'book name', 'name'], author: ['author', 'writer'], category: ['category', 'genre'], shelf_location: ['shelf', 'location'], publisher: ['publisher'], purchase_date: ['date bought', 'purchase date'], purchase_price: ['price'], isbn: ['isbn'], publication_year: ['year', 'publication year'], total_pages: ['pages', 'number of pages'] };
+  const COLS = [['title', 'Name'], ['author', 'Author'], ['category', 'Category'], ['shelf_location', 'Shelf'], ['publisher', 'Publisher'], ['purchase_date', 'Date bought'], ['purchase_price', 'Price'], ['isbn', 'ISBN'], ['publication_year', 'Year'], ['total_pages', 'Pages'], ['book_code', 'Number']];
+  const HEADS = { title: ['title', 'book', 'book name', 'name'], author: ['author', 'writer'], category: ['category', 'genre'], shelf_location: ['shelf', 'location'], publisher: ['publisher'], purchase_date: ['date bought', 'purchase date'], purchase_price: ['price'], isbn: ['isbn'], publication_year: ['year', 'publication year'], total_pages: ['pages', 'number of pages'], book_code: ['number', 'book number'] };
   // Accepts 2026-01-15, 15/01/2026 and Bangla digits
   const plainDigits = v => String(v || '').replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
   const readDate = v => { const m = plainDigits(v).match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/), n = plainDigits(v).match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/), d = m ? [m[1], m[2], m[3]] : n ? [n[3], n[2], n[1]] : null; if (!d) return null; const x = d.map((p, i) => p.padStart(i ? 2 : 4, '0')).join('-'), at = new Date(x + 'T00:00:00Z'); return !isNaN(at) && at.toISOString().startsWith(x) ? x : null; };
@@ -305,13 +305,21 @@ export function startApp(store, { baseUrl, live }) {
     const tabbed = lines.some(l => l.includes('\t'));
     const cells = lines.map(l => (tabbed ? l.split('\t') : [...l.matchAll(/(?:^|,)(?:\s*"((?:[^"]|"")*)"\s*|([^,]*))/g)].map(m => m[1] !== undefined ? m[1].replace(/""/g, '"') : m[2])).map(c => c.trim().replace(/^"(.*)"$/, '$1').trim()));
     let order = COLS.map(c => c[0]);
-    const head = cells[0].map(c => COLS.find(x => [...HEADS[x[0]], ...BN_HEADS[x[0]]].some(h => same(h) === same(c)))?.[0]);
+    const head = cells[0].map(c => COLS.find(x => [x[0], ...HEADS[x[0]], ...BN_HEADS[x[0]]].some(h => same(h) === same(c)))?.[0]);
     if (head.includes('title')) { order = head; cells.shift(); }
     // Same title and author, but a different ISBN means another edition, so that is a new book
     const core = b => { const d = String(b.isbn || '').replace(/[\s-]/g, ''); return d.length === 13 ? d.slice(3, 12) : d.slice(0, 9); };
     const sameBook = (a, b) => key(a) === key(b) && !(core(a) && core(b) && core(a) !== core(b));
     const seen = [], filled = new Set();
-    return cells.map(c => { const r = {}; order.forEach((k, i) => { if (k) r[k] = c[i] || null; }); r.purchase_date = readDate(r.purchase_date); r.purchase_price = readPrice(r.purchase_price); r.publication_year = Number(plainDigits(r.publication_year).match(/^(1[5-9]|20)\d\d$/)?.[0]) || null; r.total_pages = Number(plainDigits(r.total_pages).replace(/\D/g, '')) || null; r.isbn = plainDigits(r.isbn).replace(/[\s-]/g, '').match(/^(\d{13}|\d{9}[\dXx])$/)?.[0] || null; const mine = r.title ? books.filter(b => sameBook(b, r)) : []; r.dup = !r.title || mine.length > 0 || seen.some(o => sameBook(o, r));
+    return cells.map(c => { const r = {}; order.forEach((k, i) => { if (k) r[k] = c[i]?.normalize('NFC') || null; }); r.purchase_date = readDate(r.purchase_date); r.purchase_price = readPrice(r.purchase_price); r.publication_year = Number(plainDigits(r.publication_year).match(/^(1[5-9]|20)\d\d$/)?.[0]) || null; r.total_pages = Number(plainDigits(r.total_pages).replace(/\D/g, '')) || null; r.isbn = plainDigits(r.isbn).replace(/[\s-]/g, '').match(/^(\d{13}|\d{9}[\dXx])$/)?.[0] || null; 
+      // With a book number the row corrects that very book; cells left empty change nothing
+      if (r.book_code) {
+        const b = books.find(b => same(b.book_code) === same(plainDigits(r.book_code))); r.dup = true;
+        const patch = b && Object.fromEntries(COLS.map(k => k[0]).filter(k => k !== 'book_code' && (k !== 'total_pages' || x) && r[k] != null && String(r[k]) !== String(b[k] ?? '')).map(k => [k, r[k]]));
+        if (b && Object.keys(patch).length && !filled.has(b.id)) { r.fill = { id: b.id, ...patch }; r.was = b; filled.add(b.id); }
+        return r;
+      }
+      const mine = r.title ? books.filter(b => sameBook(b, r)) : []; r.dup = !r.title || mine.length > 0 || seen.some(o => sameBook(o, r));
       // A book that is already here only gets its empty boxes filled, never changed
       if (mine.length === 1 && !filled.has(mine[0].id)) {
         const patch = Object.fromEntries(COLS.map(k => k[0]).filter(k => k !== 'title' && k !== 'author' && (k !== 'total_pages' || x) && r[k] != null && (mine[0][k] == null || mine[0][k] === '')).map(k => [k, r[k]]));
@@ -323,13 +331,13 @@ export function startApp(store, { baseUrl, live }) {
     openDlg(t('Add many'), `<p>${t('Copy cells from Excel and paste them here, or type one book per line. Column order: title, author, category, shelf, publisher. A title alone is enough.')}</p><form id="bulkform" style="margin-top:12px"><textarea id="paste" rows="7" aria-label="${t('Book list')}" placeholder="${t('The Old Man and the Sea, Ernest Hemingway, Novel, Shelf 2')}"></textarea><div id="peek" style="margin-block:12px"></div><p class="warn small" id="ferr" role="alert"></p><button class="btn main" id="bulkgo" disabled>${t('Add book')}</button></form>`);
   }
   function peek() {
-    const rows = parse($('#paste').value), good = rows.filter(r => !r.dup), fill = rows.filter(r => r.fill).length, dup = rows.length - good.length - fill, cols = COLS.filter((c, i) => i < 5 || rows.some(r => r[c[0]]));
-    $('#bulkgo').disabled = !good.length && !fill; $('#bulkgo').textContent = good.length ? `${num(good.length)}${t(' books: add now', good.length)}` : fill ? t('Fill the empty boxes') : t('Add book');
-    $('#peek').innerHTML = rows.length ? `${fill ? `<p class="small soft">${num(fill)}${t(' already in the library: only their empty boxes will be filled.', fill)}</p>` : ''}${dup ? `<p class="small soft">${num(dup)}${t(' skipped: already in the library or no title.', dup)}</p>` : ''}<div class="scroll"><table><thead><tr>${cols.map(c => `<th>${t(c[1])}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, 200).map(r => `<tr${r.dup && !r.fill ? ' class="dup"' : ''}>${cols.map(c => `<td>${esc(r[c[0]])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
+    const rows = parse($('#paste').value), good = rows.filter(r => !r.dup), fix = rows.filter(r => r.was).length, fill = rows.filter(r => r.fill).length - fix, dup = rows.length - good.length - fill - fix, cols = COLS.filter((c, i) => i < 5 || rows.some(r => r[c[0]]));
+    $('#bulkgo').disabled = !good.length && !fill && !fix; $('#bulkgo').textContent = good.length ? `${num(good.length)}${t(' books: add now', good.length)}` : fix ? t('Save the corrections') : fill ? t('Fill the empty boxes') : t('Add book');
+    $('#peek').innerHTML = rows.length ? `${fix ? `<p class="small soft">${num(fix)}${t(' will be corrected. The old words are crossed out.', fix)}</p>` : ''}${fill ? `<p class="small soft">${num(fill)}${t(' already in the library: only their empty boxes will be filled.', fill)}</p>` : ''}${dup ? `<p class="small soft">${num(dup)}${t(' skipped: already in the library or no title.', dup)}</p>` : ''}<div class="scroll"><table><thead><tr>${cols.map(c => `<th>${t(c[1])}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, 200).map(r => `<tr${r.dup && !r.fill ? ' class="dup"' : ''}>${cols.map(c => `<td>${r.was && c[0] in r.fill && r.was[c[0]] != null && r.was[c[0]] !== '' ? `<s>${esc(r.was[c[0]])}</s> ` : ''}${esc(r[c[0]])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
   }
 
   function csv() {
-    const f = ['book_code', 'title', 'author', 'category', 'shelf_location', 'publisher', 'publication_year', 'language', 'isbn', 'reading_status', 'purchase_date', 'purchase_price', 'is_borrowed', 'borrowed_by', 'borrowed_on', 'due_on', 'notes', 'cover_url'];
+    const f = ['book_code', 'title', 'author', 'category', 'shelf_location', 'publisher', 'publication_year', 'total_pages', 'language', 'isbn', 'reading_status', 'purchase_date', 'purchase_price', 'is_borrowed', 'borrowed_by', 'borrowed_on', 'due_on', 'notes', 'cover_url'];
     const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['\ufeff' + [f, ...books.map(b => f.map(k => b[k]))].map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }));
@@ -418,11 +426,11 @@ export function startApp(store, { baseUrl, live }) {
       }
       if (el.id === 'mform') { $('#merr').textContent = ''; await store.addMember(d.email, d.name.trim()); el.reset(); drawMembers(); toast(t('Member added.')); }
       if (el.id === 'bulkform') {
-        const all = parse($('#paste').value), fills = all.filter(r => r.fill).map(r => r.fill), rows = all.filter(r => !r.dup).map(({ dup, ...r }) => ({ title: r.title, author: r.author ?? null, category: r.category ?? null, shelf_location: r.shelf_location ?? null, publisher: r.publisher ?? null, purchase_date: r.purchase_date, purchase_price: r.purchase_price, isbn: r.isbn, publication_year: r.publication_year, ...(x ? { total_pages: r.total_pages } : {}), language: /[\u0980-\u09ff]/.test(r.title) ? 'Bangla' : null, reading_status: 'Unread' }));
+        const all = parse($('#paste').value), fills = all.filter(r => r.fill).map(r => r.fill), rows = all.filter(r => !r.dup).map(({ dup, was, ...r }) => ({ title: r.title, author: r.author ?? null, category: r.category ?? null, shelf_location: r.shelf_location ?? null, publisher: r.publisher ?? null, purchase_date: r.purchase_date, purchase_price: r.purchase_price, isbn: r.isbn, publication_year: r.publication_year, ...(x ? { total_pages: r.total_pages } : {}), language: /[\u0980-\u09ff]/.test(r.title) ? 'Bangla' : null, reading_status: 'Unread' }));
         const s = rows.length ? await store.saveMany(rows) : []; books = [...s, ...books];
         // New books are saved by now, so a retry after an error cannot add them twice
         for (const f of fills) { const b = await store.save(f); books = books.map(o => o.id === b.id ? { ...o, ...b } : o); }
-        dlg.close(); draw(); toast([s.length && `${num(s.length)}${t(' books added.', s.length)}`, fills.length && `${num(fills.length)}${t(' books filled in.', fills.length)}`].filter(Boolean).join(' '));
+        dlg.close(); draw(); toast([s.length && `${num(s.length)}${t(' books added.', s.length)}`, fills.length && `${num(fills.length)}${t(' books corrected or filled in.', fills.length)}`].filter(Boolean).join(' '));
       }
     } catch (x) { const t = problem(x), at = el.querySelector('.warn'); at && el.id !== 'lend' ? at.textContent = t : toast(t); }
     if (btn?.isConnected) btn.disabled = false;

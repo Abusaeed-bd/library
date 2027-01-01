@@ -187,7 +187,7 @@ export function makePanel(c) {
     }
     if (el.id === 'nform') { c.x.notes.unshift(await store.saveNote({ book_id: el.dataset.id, kind: v.kind, body: v.body.trim(), page: n('page') })); refresh(el.dataset.id); toast(t('Note saved.')); return true; }
     if (el.id === 'aform' || el.id === 'rform') {
-      const old = el.dataset.old, name = v.name.trim(), f = el.dataset.field || 'author'; if (!name) throw new Error(t('Enter a name.'));
+      const old = el.dataset.old, name = v.name.normalize('NFC').trim(), f = el.dataset.field || 'author'; if (!name) throw new Error(t('Enter a name.'));
       if (name !== old) c.putMany(await store.rename(f, old, name));
       if (el.id === 'aform' && c.x) { const a = await store.saveAuthor({ name, country: v.country.trim() || null, bio: v.bio.trim() || null }, old); c.x.authors = [...c.x.authors.filter(x => x.name !== old && x.name !== name), a]; }
       c.dlg.close(); c.draw(); toast(t('Saved.')); return true;
