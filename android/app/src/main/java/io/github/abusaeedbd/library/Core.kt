@@ -82,7 +82,10 @@ class Extras(val sessions: List<JSONObject>, val goals: List<JSONObject>, val au
         Extras(sessions, goals, authors, notes, loans, mine, settings)
     fun json(): JSONObject = JSONObject().put("sessions", JSONArray(sessions)).put("goals", JSONArray(goals)).put("authors", JSONArray(authors)).put("notes", JSONArray(notes)).put("loans", JSONArray(loans)).put("mine", JSONArray(mine)).put("settings", settings)
     companion object {
-        fun of(j: JSONObject): Extras { fun l(k: String) = j.optJSONArray(k)?.let { a -> List(a.length()) { a.getJSONObject(it) } }.orEmpty(); return Extras(l("sessions"), l("goals"), l("authors"), l("notes"), l("loans"), l("mine"), j.optJSONObject("settings") ?: JSONObject()) }
+        fun of(j: JSONObject): Extras {
+            fun l(k: String) = j.optJSONArray(k)?.let { a -> List(a.length()) { a.getJSONObject(it) } }.orEmpty()
+            return Extras(l("sessions"), l("goals"), l("authors"), l("notes"), l("loans"), l("mine"), j.optJSONObject("settings") ?: JSONObject())
+        }
     }
 }
 fun JSONObject.int(k: String): Int? = str(k)?.toIntOrNull()
