@@ -30,6 +30,7 @@ import java.util.UUID
 /** Files on this phone: the saved list, books waiting to upload, and photos. */
 class Store(ctx: Context) {
     private val list = File(ctx.filesDir, "books.json")
+    private val more = File(ctx.filesDir, "extras.json")
     private val queue = File(ctx.filesDir, "waiting.json")
     val shots = File(ctx.filesDir, "shots").apply { mkdirs() }
 
@@ -41,9 +42,11 @@ class Store(ctx: Context) {
         val a = j.getJSONArray("books")
         Me(j.str("role"), j.str("email").orEmpty(), j.str("name")) to List(a.length()) { Book(a.getJSONObject(it)) }
     }
+    fun saveExtras(x: Extras) = write(more, x.json().toString())
+    fun loadExtras(): Extras? = read(more)?.let { Extras.of(it) }
     fun saveWaiting(books: List<Book>) = write(queue, JSONObject().put("rows", JSONArray(books.map { JSONObject().put("row", it.j).put("photo", it.photo) })).toString())
     fun loadWaiting(): List<Book> = read(queue)?.getJSONArray("rows")?.let { a -> List(a.length()) { a.getJSONObject(it) }.map { Book(it.getJSONObject("row"), true, it.str("photo")) } }.orEmpty()
-    fun forget() { list.delete(); queue.delete(); shots.listFiles()?.forEach { it.delete() } }
+    fun forget() { list.delete(); more.delete(); queue.delete(); shots.listFiles()?.forEach { it.delete() } }
 }
 
 class LibraryVm(app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app) {
@@ -61,10 +64,12 @@ class LibraryVm(app: Application, private val saved: SavedStateHandle) : Android
     var note by mutableStateOf<String?>(null)
     var members by mutableStateOf<List<Member>>(emptyList()); private set
     val owner get() = me?.owner == true
+    var x by mutableStateOf<Extras?>(null); private set
+    var backups by mutableStateOf<List<JSONObject>?>(null); private set
     val books: List<Book> get() = uploaded + waiting
 
     // What is on screen. Kept if Android closes the app while the camera is open.
-    var tab by mutableStateOf(saved["tab"] ?: "books"); private set
+    var tab by mutableStateOf(saved["tab"] ?: "home"); private set
     var page by mutableStateOf<String?>(saved["page"]); private set
     var openId by mutableStateOf<String?>(saved["open"]); private set
     var form by mutableStateOf(saved["form"] ?: false); private set
@@ -74,7 +79,11 @@ class LibraryVm(app: Application, private val saved: SavedStateHandle) : Android
     var query by mutableStateOf("")
     var category by mutableStateOf<String?>(null)
     var status by mutableStateOf<String?>(null)
-    var listView by mutableStateOf(prefs.getBoolean("list", false)); private set
+    var view by mutableStateOf(prefs.getString("view", "shelf")!!); private set       // shelf, grid, list
+    var group by mutableStateOf(prefs.getString("group", "shelf")!!); private set     // shelf, author, category
+    var sort by mutableStateOf(prefs.getString("sort", "code")!!); private set        // code, title, author, new
+    var mode by mutableStateOf(prefs.getString("mode", "auto")!!); private set        // auto, light, dark
+    var colour by mutableStateOf(prefs.getString("colour", "paper")!!); private set
     private var link: String? = null
 
     init {
@@ -85,18 +94,20 @@ class LibraryVm(app: Application, private val saved: SavedStateHandle) : Android
 
     /* ---------- Moving around ---------- */
     fun go(t: String) { tab = t; saved["tab"] = t; sub(null) }
-    fun sub(p: String?) { page = p; saved["page"] = p; open(null); if (p == "family") loadMembers(); if (p == "check") resetCheck() }
+    fun sub(p: String?) { page = p; saved["page"] = p; open(null); if (p == "settings") { backups = null; loadBackups() }; if (p == "family") loadMembers(); if (p == "check") resetCheck() }
     fun open(id: String?) { openId = id; saved["open"] = id }
     private fun showForm(on: Boolean) { form = on; saved["form"] = on; formError = "" }
     fun back(): Boolean = when {
         form -> { closeForm(); true }
         openId != null -> { open(null); true }
         page != null -> { sub(null); true }
-        tab != "books" -> { go("books"); true }
+        tab != first -> { go(first); true }
         else -> false
     }
     fun language() { Lang.code = if (Lang.code == "bn") "en" else "bn"; prefs.edit().putString("lang", Lang.code).apply() }
-    fun view(list: Boolean) { listView = list; prefs.edit().putBoolean("list", list).apply() }
+    val first get() = if (owner) "home" else "books"
+    fun show(k: String, v: String) { when (k) { "view" -> view = v; "group" -> group = v; "sort" -> sort = v; "mode" -> mode = v; "colour" -> colour = v }; prefs.edit().putString(k, v).apply() }
+    fun search(text: String) { query = text; category = null; status = null; go("books") }
     fun say(s: String) { note = s }
 
     /* ---------- Loading ---------- */
@@ -120,7 +131,7 @@ class LibraryVm(app: Application, private val saved: SavedStateHandle) : Android
 
     fun start() {
         if (!api.hasSession()) { phase = "login"; return }
-        store.loadList()?.let { (m, b) -> if (m.role != null) { me = m; uploaded = b; phase = "ready" } }
+        store.loadList()?.let { (m, b) -> if (m.role != null) { me = m; x = store.loadExtras(); uploaded = b; phase = "ready"; fixTab() } }
         refresh(quiet = true)
     }
 
@@ -133,7 +144,8 @@ class LibraryVm(app: Application, private val saved: SavedStateHandle) : Android
                 if (m.role == null) { store.forget(); waiting = emptyList(); uploaded = emptyList(); me = m; phase = "nomember"; return@launch }
                 me = m
                 if (m.owner) flush()
-                uploaded = api.books(m.owner).map { Book(it) }
+                val fresh = api.books(m.owner); val extra = extras(m.owner)
+                x = extra; uploaded = fresh.map { Book(if (m.owner) it else own(it, extra)) }; fixTab()
                 offline = false; phase = "ready"; keep(); followLink(true)
                 if (!quiet) note = t("Refreshed.")
             } catch (e: CancellationException) { throw e }
@@ -146,7 +158,15 @@ class LibraryVm(app: Application, private val saved: SavedStateHandle) : Android
         }
     }
 
-    private suspend fun keep() { val m = me ?: return; val b = uploaded; withContext(Dispatchers.IO) { store.saveList(m, b) } }
+    private fun fixTab() { if (!owner && tab in listOf("home", "loans")) go("books") }
+    private suspend fun extras(owner: Boolean): Extras {
+        val s = api.all("reading_sessions", "created_at.desc"); val g = api.all("reading_goals", "year"); val a = api.all("library_authors", "name")
+        return if (owner) Extras(s, g, a, api.all("library_notes", "created_at.desc"), api.all("library_loans", "created_at.desc"), emptyList(), api.all("library_settings", "id").firstOrNull() ?: JSONObject())
+        else Extras(s, g, a, emptyList(), emptyList(), api.all("member_reading", "book_id"), JSONObject())
+    }
+    /** A family member's own reading state goes over the one stored on the book. */
+    private fun own(j: JSONObject, e: Extras): JSONObject { val m = e.mine.firstOrNull { it.str("book_id") == j.str("id") }; MINE.forEach { k -> j.put(k, m?.opt(k) ?: if (k == "reading_status") "Unread" else JSONObject.NULL) }; return j }
+    private suspend fun keep() { val m = me ?: return; val b = uploaded; val e = x; withContext(Dispatchers.IO) { store.saveList(m, b); if (e != null) store.saveExtras(e) } }
 
     /** Uploads books that were added without internet, oldest first so serials follow the order they were added. */
     private suspend fun flush() {
@@ -160,7 +180,7 @@ class LibraryVm(app: Application, private val saved: SavedStateHandle) : Android
     fun login(email: String, password: String, onError: (String) -> Unit) = act(onError) {
         api.login(email.trim(), password); phase = "loading"; refresh(quiet = true)
     }
-    fun logout() = act { api.logout(); store.forget(); uploaded = emptyList(); waiting = emptyList(); me = null; draft.clear(); showForm(false); go("books"); query = ""; category = null; status = null; phase = "login" }
+    fun logout() = act { api.logout(); store.forget(); uploaded = emptyList(); waiting = emptyList(); me = null; x = null; draft.clear(); showForm(false); go("home"); query = ""; category = null; status = null; phase = "login" }
 
     /** A book link from the phone camera, or from the scanner in the app. */
     fun follow(text: String) { link = text; if (phase == "ready") followLink(!busy) }
@@ -175,9 +195,64 @@ class LibraryVm(app: Application, private val saved: SavedStateHandle) : Android
         val row = JSONObject(); f.forEach { (k, v) -> row.put(k, v ?: JSONObject.NULL) }
         val b = Book(api.update(id, row)); uploaded = uploaded.map { if (it.id == id) b else it }; keep()
     }
-    fun lend(b: Book, who: String, on: String, due: String?) = act { change(b.id, "is_borrowed" to true, "borrowed_by" to who.trim(), "borrowed_on" to on, "due_on" to due); note = t("Loan saved.") }
-    fun returned(b: Book) = act { change(b.id, "is_borrowed" to false, "borrowed_by" to null, "borrowed_on" to null, "due_on" to null); note = t("Marked as returned.") }
-    fun setStatus(b: Book, s: String) = act { change(b.id, "reading_status" to s) }
+    fun lend(b: Book, who: String, on: String, due: String?) = act { change(b.id, "is_borrowed" to true, "borrowed_by" to who.trim(), "borrowed_on" to on, "due_on" to due); loans(); note = t("Loan saved.") }
+    fun returned(b: Book) = act { change(b.id, "is_borrowed" to false, "borrowed_by" to null, "borrowed_on" to null, "due_on" to null); loans(); note = t("Marked as returned.") }
+    // The database writes the loan history, so read it again after a loan or a return
+    private suspend fun loans() { x?.let { e -> try { x = e.with(loans = api.all("library_loans", "created_at.desc")); keep() } catch (_: IOException) { } } }
+    private suspend fun reading(b: Book, vararg f: Pair<String, Any?>) {
+        if (owner) { change(b.id, *f); return }
+        val row = JSONObject().put("book_id", b.id).put("reading_status", b.status); f.forEach { (k, v) -> row.put(k, v ?: JSONObject.NULL) }
+        val m = api.put("member_reading", row, "user_id,book_id"); val e = (x ?: return).let { e -> e.with(mine = e.mine.filter { it.str("book_id") != b.id } + m) }
+        x = e; uploaded = uploaded.map { if (it.id == b.id) Book(own(JSONObject(it.j.toString()), e)) else it }; keep()
+    }
+    fun setStatus(b: Book, s: String) = act { reading(b, "reading_status" to s) }
+    fun rate(b: Book, n: Int) = act { reading(b, "rating" to if (b.rating == n) null else n) }
+
+    /** Returns what is wrong with the entry, or null when it was sent. */
+    fun log(b: Book, on: String, from: Int?, to: Int?, minutes: Int?, done: () -> Unit): String? {
+        if (to == null && (minutes ?: 0) <= 0) return t("Enter the last page or the minutes.")
+        if (from != null && to != null && to < from) return t("The last page can’t be before the first.")
+        if (b.pages != null && to != null && to > b.pages) return t("This book has {n} pages.").replace("{n}", num(b.pages))
+        act {
+            val row = JSONObject().put("book_id", b.id).put("read_on", on); if (to != null) { row.put("to_page", to); if (from != null) row.put("from_page", from) }; if (minutes != null) row.put("minutes", minutes)
+            val s = api.put("reading_sessions", row); x = x?.let { it.with(sessions = listOf(s) + it.sessions) }
+            val end = b.pages != null && to == b.pages
+            val f = buildList<Pair<String, Any?>> { if (to != null && to > (b.current ?: 0)) add("current_page" to to); if (end) add("reading_status" to "Read") else if (b.status != "Reading" && b.status != "Read") add("reading_status" to "Reading") }
+            if (f.isNotEmpty()) reading(b, *f.toTypedArray()) else keep()
+            note = t(if (end) "Finished! Well done." else "Saved to your diary."); done()
+        }
+        return null
+    }
+    fun unlog(s: JSONObject) = act { api.erase("reading_sessions", eq("id", s.getString("id"))); x = x?.let { e -> e.with(sessions = e.sessions.filter { it !== s }) }; keep() }
+    fun goal(target: Int) = act { val y = java.time.LocalDate.now().year; val g = api.put("reading_goals", JSONObject().put("year", y).put("target", target), "user_id,year"); x = x?.let { e -> e.with(goals = e.goals.filter { it.int("year") != y } + g) }; keep(); note = t("Goal set.") }
+
+    /* ---------- Notes, authors, names ---------- */
+    fun addNote(b: Book, kind: String, body: String, page: Int?, done: () -> Unit) = act {
+        val n = api.put("library_notes", JSONObject().put("book_id", b.id).put("kind", kind).put("body", body.trim()).put("page", page ?: JSONObject.NULL)); x = x?.let { it.with(notes = listOf(n) + it.notes) }; keep(); note = t("Note saved."); done()
+    }
+    fun share(n: JSONObject, on: Boolean) = act { val m = api.patch("library_notes", eq("id", n.getString("id")), JSONObject().put("is_public", on)).first(); x = x?.let { e -> e.with(notes = e.notes.map { if (it === n) m else it }) }; keep() }
+    fun dropNote(n: JSONObject) = act { api.erase("library_notes", eq("id", n.getString("id"))); x = x?.let { e -> e.with(notes = e.notes.filter { it !== n }) }; keep() }
+    private suspend fun many(rows: List<JSONObject>) { val m = rows.associateBy { it.getString("id") }; uploaded = uploaded.map { b -> m[b.id]?.let { Book(it) } ?: b } }
+    /** Renames an author, category, publisher or shelf in every book. */
+    fun rename(field: String, old: String, new: String, country: String? = null, bio: String? = null, done: () -> Unit) = act {
+        val name = new.trim()
+        if (name != old) many(api.patch("books", eq(field, old), JSONObject().put(field, name)))
+        if (field == "author") {
+            if (name != old) api.erase("library_authors", eq("name", old))
+            val a = api.put("library_authors", JSONObject().put("name", name).put("country", country?.trim()?.ifEmpty { null } ?: JSONObject.NULL).put("bio", bio?.trim()?.ifEmpty { null } ?: JSONObject.NULL), "name")
+            x = x?.let { e -> e.with(authors = e.authors.filter { it.str("name") != old && it.str("name") != name } + a) }
+        }
+        keep(); note = t("Saved."); done()
+    }
+
+    /* ---------- Public site and automatic backup ---------- */
+    fun publish(b: Book, on: Boolean) = act { change(b.id, "is_public" to on) }
+    fun feature(b: Book, on: Boolean) = act { change(b.id, "is_featured" to on) }
+    fun publishAll(on: Boolean) = act { uploaded.map { it.id }.chunked(100).forEach { ids -> many(api.patch("books", "id=in.(${ids.joinToString(",")})", JSONObject().put("is_public", on))) }; keep() }
+    fun settings(vararg f: Pair<String, Any?>) = act { val row = JSONObject(); f.forEach { (k, v) -> row.put(k, v ?: JSONObject.NULL) }; val s = api.patch("library_settings", "id=eq.1", row).first(); x = x?.with(settings = s); keep(); note = t("Saved.") }
+    private fun loadBackups() = act { backups = api.all("library_backups", "taken_at.desc&select=id,taken_at,books") }
+    fun backupNow() = act { api.call("backup_library_now"); backups = api.all("library_backups", "taken_at.desc&select=id,taken_at,books"); note = t("Backup saved.") }
+    fun restore(id: Long) = act { val n = api.call("restore_library_books", JSONObject().put("backup_id", id)).trim().toIntOrNull() ?: 0; note = if (n > 0) num(n) + t(" books came back.", n) else t("No deleted books in this backup."); if (n > 0) { uploaded = api.books(true).map { Book(it) }; x = extras(true); keep() } }
     fun moveTo(b: Book, shelf: String?) = act { change(b.id, "shelf_location" to shelf) }
     fun remove(b: Book) = act {
         if (b.waiting) { waiting = waiting.filter { it.id != b.id }; store.saveWaiting(waiting); b.photo?.let { File(it).delete() } }
@@ -186,7 +261,7 @@ class LibraryVm(app: Application, private val saved: SavedStateHandle) : Android
     }
 
     /* ---------- The form ---------- */
-    private val columns = listOf("title", "author", "category", "shelf_location", "reading_status", "isbn", "publisher", "publication_year", "language", "purchase_date", "purchase_price", "notes")
+    private val columns = listOf("title", "author", "category", "shelf_location", "reading_status", "isbn", "publisher", "publication_year", "language", "purchase_date", "purchase_price", "notes", "total_pages", "condition", "description")
     fun put(k: String, v: String?) { if (v == null) draft.remove(k) else draft[k] = v; saved["draft"] = HashMap(draft) }
     private fun fill(m: Map<String, String>) { draft.clear(); draft.putAll(m); saved["draft"] = HashMap(draft) }
     fun add(start: Map<String, String> = emptyMap()) { fill(mapOf("language" to "Bangla", "reading_status" to "Unread") + start); showForm(true) }
@@ -225,7 +300,7 @@ class LibraryVm(app: Application, private val saved: SavedStateHandle) : Android
         for ((k, x) in v) row.put(k, when {
             x == null -> JSONObject.NULL
             k == "isbn" -> x.replace(Regex("[\\s-]"), "")
-            k == "publication_year" -> x.toIntOrNull() ?: JSONObject.NULL
+            k == "publication_year" || k == "total_pages" -> x.toIntOrNull() ?: JSONObject.NULL
             k == "purchase_price" -> x.toDoubleOrNull() ?: JSONObject.NULL
             else -> x
         })

@@ -36,7 +36,14 @@ interface Api {
     suspend fun removeMember(id: String)
     suspend fun byIsbn(isbn: String): Found?
     suspend fun covers(words: String): List<Pair<Int, String>>
+    /* Tables added by setup/upgrade-2.sql. [where] is a filter such as "id=eq.5"; build values with [eq]. */
+    suspend fun all(table: String, order: String): List<JSONObject>
+    suspend fun put(table: String, row: JSONObject, unique: String? = null): JSONObject
+    suspend fun patch(table: String, where: String, row: JSONObject): List<JSONObject>
+    suspend fun erase(table: String, where: String)
+    suspend fun call(name: String, args: JSONObject = JSONObject()): String
 }
+fun eq(column: String, value: String) = "$column=eq." + java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
 /** Tests replace this with a stand-in. */
 object Deps { var api: (Context) -> Api = { SupabaseApi(it.applicationContext) } }
@@ -134,6 +141,16 @@ class SupabaseApi(ctx: Context) : Api {
         rest("POST", "storage/v1/object/$path", jpeg.toRequestBody("image/jpeg".toMediaType()))
         return "$base/storage/v1/object/public/$path"
     }
+
+    override suspend fun all(table: String, order: String): List<JSONObject> {
+        val all = ArrayList<JSONObject>()
+        while (true) { val page = rows(rest("GET", "rest/v1/$table?${if ("select=" in order) "" else "select=*&"}order=$order&limit=1000&offset=${all.size}")); all += page; if (page.size < 1000) return all }
+    }
+    override suspend fun put(table: String, row: JSONObject, unique: String?): JSONObject =
+        rows(rest("POST", "rest/v1/$table" + if (unique == null) "" else "?on_conflict=$unique", row.toString().toRequestBody(json), if (unique == null) "return=representation" else "return=representation,resolution=merge-duplicates")).first()
+    override suspend fun patch(table: String, where: String, row: JSONObject) = rows(rest("PATCH", "rest/v1/$table?$where", row.toString().toRequestBody(json), "return=representation"))
+    override suspend fun erase(table: String, where: String) { rest("DELETE", "rest/v1/$table?$where") }
+    override suspend fun call(name: String, args: JSONObject) = rest("POST", "rest/v1/rpc/$name", args.toString().toRequestBody(json))
 
     override suspend fun members() = rows(rest("GET", "rest/v1/library_members?select=*&order=role.desc")).map { Member(it.getString("user_id"), it.str("email").orEmpty(), it.str("name"), it.getString("role")) }
     override suspend fun addMember(email: String, name: String) { rest("POST", "rest/v1/rpc/add_library_member", JSONObject().put("member_email", email).put("member_name", name).toString().toRequestBody(json)) }

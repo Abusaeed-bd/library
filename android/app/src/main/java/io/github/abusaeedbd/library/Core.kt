@@ -3,6 +3,7 @@ package io.github.abusaeedbd.library
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.Normalizer
 import java.text.NumberFormat
@@ -29,6 +30,9 @@ fun day(iso: String?): String = try {
     if (iso == null) "" else digits(LocalDate.parse(iso.take(10)).format(DateTimeFormatter.ofPattern("d MMMM yyyy", locale)))
 } catch (e: Exception) { iso.orEmpty() }
 fun since(iso: String?) = if (bn) day(iso) + " থেকে" else "since " + day(iso)
+fun year(y: Int): String = digits(y.toString())
+fun month(d: LocalDate): String = d.format(DateTimeFormatter.ofPattern("MMM", locale))
+fun moment(iso: String?): String = try { digits(java.time.OffsetDateTime.parse(iso!!.replace(" ", "T")).atZoneSameInstant(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMMM, h:mm a", locale))) } catch (e: Exception) { day(iso) }
 fun plain(s: String?): String = Normalizer.normalize(s.orEmpty(), Normalizer.Form.NFC).lowercase().replace(Regex("\\s+"), " ").trim()
 
 /* ---------- Books ---------- */
@@ -55,6 +59,16 @@ class Book(val j: JSONObject, val waiting: Boolean = false, val photo: String? =
     val price = j.str("purchase_price")?.toDoubleOrNull()
     val bought = j.str("purchase_date")
     val notes = j.str("notes")
+    val about = j.str("description")
+    val pages = j.str("total_pages")?.toIntOrNull()
+    val condition = j.str("condition")
+    val current = j.str("current_page")?.toIntOrNull()
+    val rating = j.str("rating")?.toIntOrNull() ?: 0
+    val started = j.str("started_on")
+    val finished = j.str("finished_on")
+    val isPublic = j.optBoolean("is_public")
+    val featured = j.optBoolean("is_featured")
+    val created = j.str("created_at").orEmpty()
     val late get() = out && due != null && due < today()
     val key = plain(title) + "|" + plain(author)
     val serial = code?.let { Regex("\\d+").find(it)?.value?.toLongOrNull() }
@@ -62,7 +76,22 @@ class Book(val j: JSONObject, val waiting: Boolean = false, val photo: String? =
     val search = listOf(title, author, isbn, publisher, category, code, shelf).joinToString("\n") { plain(it) }
 }
 
-val STATUSES = listOf("Unread", "Reading", "Read")
+/** Everything beyond the books themselves. Families get only their own reading. */
+class Extras(val sessions: List<JSONObject>, val goals: List<JSONObject>, val authors: List<JSONObject>, val notes: List<JSONObject>, val loans: List<JSONObject>, val mine: List<JSONObject>, val settings: JSONObject) {
+    fun with(sessions: List<JSONObject> = this.sessions, goals: List<JSONObject> = this.goals, authors: List<JSONObject> = this.authors, notes: List<JSONObject> = this.notes, loans: List<JSONObject> = this.loans, mine: List<JSONObject> = this.mine, settings: JSONObject = this.settings) =
+        Extras(sessions, goals, authors, notes, loans, mine, settings)
+    fun json(): JSONObject = JSONObject().put("sessions", JSONArray(sessions)).put("goals", JSONArray(goals)).put("authors", JSONArray(authors)).put("notes", JSONArray(notes)).put("loans", JSONArray(loans)).put("mine", JSONArray(mine)).put("settings", settings)
+    companion object {
+        fun of(j: JSONObject): Extras { fun l(k: String) = j.optJSONArray(k)?.let { a -> List(a.length()) { a.getJSONObject(it) } }.orEmpty(); return Extras(l("sessions"), l("goals"), l("authors"), l("notes"), l("loans"), l("mine"), j.optJSONObject("settings") ?: JSONObject()) }
+    }
+}
+fun JSONObject.int(k: String): Int? = str(k)?.toIntOrNull()
+/** Pages read in one sitting. */
+fun JSONObject.pagesRead(): Int { val a = int("from_page"); val b = int("to_page"); return if (a != null && b != null) b - a + 1 else 0 }
+val MINE = listOf("reading_status", "current_page", "rating", "started_on", "finished_on")
+
+val STATUSES = listOf("Unread", "Want to read", "Reading", "On hold", "Read", "Abandoned")
+val CONDITIONS = listOf("Good", "Worn", "Damaged", "Lost")
 val STARTER_CATEGORIES = listOf("Novel", "Short stories", "Poetry", "History", "Biography", "Religion", "Science", "Self-help", "Children")
 
 /** Reads the book a scanned label or link points to. */

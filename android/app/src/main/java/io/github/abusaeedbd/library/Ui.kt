@@ -47,9 +47,7 @@ import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
 
-/* ---------- Colours and type, the same as the website ---------- */
-val Paper = Color(0xFFFCF8F3); val Sand = Color(0xFFEFE5DA); val Deep = Color(0xFFE4D6C8); val Ink = Color(0xFF4D3B36); val Soft = Color(0xFF79655D)
-val Red = Color(0xFFCF4147); val Violet = Color(0xFF6F5C9F); val Warn = Color(0xFFB3261E); val Green = Color(0xFF428459)
+/* ---------- Type ---------- */
 val Baloo = FontFamily(Font(R.font.baloo_medium, FontWeight.Medium), Font(R.font.baloo_semibold, FontWeight.SemiBold), Font(R.font.baloo_bold, FontWeight.Bold))
 
 @Composable
@@ -57,7 +55,7 @@ fun AppTheme(content: @Composable () -> Unit) {
     val base = TextStyle(fontFamily = Baloo, fontWeight = FontWeight.Medium, fontSize = 17.sp, lineHeight = 24.sp, color = Ink)
     val d = Typography()
     MaterialTheme(
-        colorScheme = lightColorScheme(primary = Red, onPrimary = Color.White, secondary = Violet, background = Paper, surface = Paper, onSurface = Ink, onBackground = Ink, surfaceVariant = Sand, onSurfaceVariant = Soft,
+        colorScheme = (if (Look.skin.dark) darkColorScheme() else lightColorScheme()).copy(primary = Red, onPrimary = if (Look.skin.dark) Tip else Color.White, secondary = Violet, background = Paper, surface = Paper, onSurface = Ink, onBackground = Ink, surfaceVariant = Sand, onSurfaceVariant = Soft,
             surfaceContainer = Paper, surfaceContainerHigh = Paper, surfaceContainerHighest = Sand, outline = Soft, outlineVariant = Deep, primaryContainer = Sand, onPrimaryContainer = Ink, secondaryContainer = Deep, onSecondaryContainer = Ink),
         typography = Typography(bodyLarge = base, bodyMedium = base.copy(fontSize = 15.sp, lineHeight = 21.sp), bodySmall = base.copy(fontSize = 14.sp, lineHeight = 19.sp),
             titleLarge = base.copy(fontWeight = FontWeight.Bold, fontSize = 23.sp, lineHeight = 29.sp), titleMedium = base.copy(fontWeight = FontWeight.Bold, fontSize = 19.sp), headlineLarge = d.headlineLarge.copy(fontFamily = Baloo),
@@ -81,6 +79,9 @@ private val ICONS = mapOf(
     "find" to "M4.500 11a6.500 6.500 0 1 0 13 0a6.500 6.500 0 1 0-13 0M16 16l5 5",
     "back" to "M15 5l-7 7 7 7", "go" to "M9 5l7 7-7 7", "add" to "M12 5v14M5 12h14", "close" to "M6 6l12 12M18 6L6 18", "check" to "M5 13l4 4L19 7",
     "shelf" to "M4 20h16M6 20V6h4v14M10 9h4v11M15 20l-1-12 4-1 2 13",
+    "home" to "M4 11l8-7 8 7v9h-5v-6H9v6H4z", "authors" to "M4 20c1-9 6-15 16-16-1 8-6 12-12 12M4 20l7-8", "cats" to "M4 4h7l9 9-7 7-9-9zM8 8h.1",
+    "reading" to "M3.500 12a8.500 8.500 0 1 0 17 0a8.500 8.500 0 1 0-17 0M12 7v5l3.500 2", "notes" to "M5 4h14v12l-4 4H5zM15 20v-4h4M8 9h8M8 13h5",
+    "settings" to "M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "look" to "M3.500 12a8.500 8.500 0 1 0 17 0a8.500 8.500 0 1 0-17 0M12 3.500v17M15 5v14M18 7.500v9", "sort" to "M8 5v14M4 15l4 4 4-4M14 7h7M14 12h5M14 17h3",
     "stats" to "M5 20v-7M12 20V5M19 20v-10",
     "family" to "M5.500 8a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0-7 0M3 20c0-4 2.500-6 6-6s6 2 6 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3 2.700 3 5.500",
     "save" to "M12 4v11M7 11l5 5 5-5M5 20h14", "lang" to "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M4 12h16M12 4c5 5 5 11 0 16M12 4c-5 5-5 11 0 16",
@@ -95,7 +96,7 @@ fun Ic(name: String, color: Color = Ink, size: Dp = 24.dp) = Canvas(Modifier.siz
 /* ---------- Controls ---------- */
 @Composable
 fun Btn(label: String, modifier: Modifier = Modifier, main: Boolean = false, danger: Boolean = false, enabled: Boolean = true, back: Color = Sand, onClick: () -> Unit) {
-    Box(modifier.alpha(if (enabled) 1f else .5f).clip(CircleShape).background(if (main) Red else back).clickable(enabled, role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 10.dp), Alignment.Center) {
+    Box(modifier.alpha(if (enabled) 1f else .5f).clip(CircleShape).background(if (main) RedFill else back).clickable(enabled, role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 10.dp), Alignment.Center) {
         Txt(label, size = 16.sp, weight = FontWeight.SemiBold, color = if (main) Color.White else if (danger) Warn else Ink, align = TextAlign.Center)
     }
 }
@@ -106,7 +107,7 @@ fun RoundBtn(icon: String, label: String, back: Color = Sand, color: Color = Ink
 
 @Composable
 fun Chip(label: String, on: Boolean, onClick: () -> Unit) =
-    Box(Modifier.clip(CircleShape).background(if (on) Violet else Sand).clickable(role = Role.Button, onClick = onClick).heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 8.dp), Alignment.Center) { Txt(label, size = 15.sp, weight = FontWeight.SemiBold, color = if (on) Color.White else Ink) }
+    Box(Modifier.clip(CircleShape).background(if (on) VioletFill else Sand).clickable(role = Role.Button, onClick = onClick).heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 8.dp), Alignment.Center) { Txt(label, size = 15.sp, weight = FontWeight.SemiBold, color = if (on) Color.White else Ink) }
 
 @Composable
 fun Chips(content: @Composable RowScope.() -> Unit) = Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), content = content)
@@ -123,7 +124,7 @@ fun Field(label: String, value: String, modifier: Modifier = Modifier, type: Key
             textStyle = LocalTextStyle.current, placeholder = if (hint.isEmpty()) null else ({ Txt(hint, color = Soft, max = 1) }),
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = action), keyboardActions = KeyboardActions(onDone = { onDone() }, onSearch = { onDone() }),
-            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color.White, focusedContainerColor = Color.White, unfocusedBorderColor = Deep, focusedBorderColor = Violet))
+            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = FieldBack, focusedContainerColor = FieldBack, unfocusedBorderColor = Deep, focusedBorderColor = Violet))
     }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -132,7 +133,7 @@ fun DateField(label: String, value: String?, modifier: Modifier = Modifier, onPi
     var open by remember { mutableStateOf(false) }
     Column(modifier) {
         Txt(label, Modifier.padding(start = 4.dp, bottom = 2.dp), 15.sp, FontWeight.SemiBold)
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).clickable(role = Role.Button) { open = true }.heightIn(min = 54.dp).padding(horizontal = 16.dp), Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(FieldBack).clickable(role = Role.Button) { open = true }.heightIn(min = 54.dp).padding(horizontal = 16.dp), Alignment.CenterStart) {
             Txt(if (value == null) t("Pick a date") else day(value), color = if (value == null) Soft else Ink)
         }
     }
