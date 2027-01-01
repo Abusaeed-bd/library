@@ -292,6 +292,9 @@ export const BN = {
   'Book list': 'বইয়ের তালিকা',
   'The Old Man and the Sea, Ernest Hemingway, Novel, Shelf 2': 'পুতুলনাচের ইতিকথা, মানিক বন্দ্যোপাধ্যায়, উপন্যাস, তাক ২',
   ' books: add now': 'টি বই যোগ করুন',
+  ' already in the library: only their empty boxes will be filled.': 'টি আগে থেকেই আছে, শুধু ফাঁকা ঘরগুলো ভরবে।',
+  'Fill the empty boxes': 'ফাঁকা ঘর ভরুন',
+  ' books filled in.': 'টি বইয়ের ফাঁকা ঘর ভরেছে।',
   ' skipped: already in the library or no title.': 'টি আগে থেকেই আছে বা নাম নেই, বাদ যাবে।',
   'Printing is off in the demo. It works on the real site.': 'ডেমোতে প্রিন্ট বন্ধ। আসল সাইটে এখান থেকেই প্রিন্ট হবে।',
   'Really delete? This can’t be undone': 'সত্যিই মুছবেন? আর ফেরানো যাবে না',
@@ -348,6 +351,8 @@ export const ONE = {
   ' labels to print': ' label to print',
   ' books: add now': ' book: add now',
   ' books added.': ' book added.',
+  ' books filled in.': ' book filled in.',
+  ' already in the library: only their empty boxes will be filled.': ' already in the library: only its empty boxes will be filled.',
   ' public books': ' public book',
   ' books came back.': ' book came back.',
   ' authors.': ' author.'
